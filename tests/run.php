@@ -3,16 +3,19 @@
 declare(strict_types=1);
 
 use App\Middleware\AuthMiddleware;
+use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
 use App\Models\APIModels;
 
 require_once __DIR__ . '/../src/Middleware/AuthMiddleware.php';
+require_once __DIR__ . '/../src/Middleware/CorsMiddleware.php';
 require_once __DIR__ . '/../src/Middleware/RateLimitMiddleware.php';
 require_once __DIR__ . '/../src/Models/APIModels.php';
 
 // Test suite for the Logophilia API. Run with: php tests/run.php
 // Covers the input guard and download counter, list filtering and atomic hash
-// creation, the rate limiter, the email CRLF guard, and the API key check. All
+// creation, the rate limiter, the email CRLF guard, the API key check, and the
+// CORS native-client marker. All
 // state lives in a scratch directory outside the repository. No mail is ever
 // sent: the email tests stop at the CRLF guard or at an unresolvable domain,
 // before mail().
@@ -245,6 +248,55 @@ $_ENV['HTTP_X_API_KEY'] = '';
 $_SERVER['HTTP_X_API_KEY'] = 'wrong-test-key';
 [$result, $out] = $auth();
 check('empty expected key never matches', $result === false && str_contains($out, 'INVALID API KEY'));
+
+// ---------- CorsMiddleware: browser checks and the native-client marker ----------
+section('CorsMiddleware');
+$cors = fn(): array => captured(function () {
+    try {
+        (new CorsMiddleware())->handle(testing: true);
+        return true;
+    } catch (Throwable) {
+        return false;
+    }
+});
+
+unset($_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_REFERER']);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+
+// The native client identifies itself honestly; no Origin or Referer needed.
+$_SERVER['HTTP_X_CLIENT'] = 'eu.logophilia.hermes';
+[$result, $out] = $cors();
+check('marked native client passes without Origin or Referer', $result === true && $out === '');
+
+// The marker overrides browser checks: a hostile Origin is not refused.
+$_SERVER['HTTP_ORIGIN'] = 'https://evil.example';
+[$result, $out] = $cors();
+check('marked native client with hostile origin passes', $result === true && $out === '');
+unset($_SERVER['HTTP_ORIGIN']);
+
+// The marker is matched exactly; a near miss stays subject to the Referer check.
+$_SERVER['HTTP_X_CLIENT'] = 'eu.logophilia.hermes-x';
+[$result, $out] = $cors();
+check('unrecognized marker value gets 403', $result === false && str_contains($out, 'INVALID REFERRER'));
+
+// A stray preflight from the marked client is answered with an empty body.
+// CLI cannot read back the status code, so 204 is asserted as "no JSON body".
+$_SERVER['HTTP_X_CLIENT'] = 'eu.logophilia.hermes';
+$_SERVER['REQUEST_METHOD'] = 'OPTIONS';
+[$result, $out] = $cors();
+check('marked client preflight exits with no body', $result === false && $out === '');
+
+// Browser regression: without the marker, no Origin and no Referer is refused.
+unset($_SERVER['HTTP_X_CLIENT']);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+[$result, $out] = $cors();
+check('unmarked request without Origin or Referer gets 403', $result === false && str_contains($out, 'INVALID REFERRER'));
+
+// Browser regression: an allowed origin still passes the CORS check.
+$_SERVER['HTTP_ORIGIN'] = 'https://logophilia.eu';
+[$result, $out] = $cors();
+check('allowed origin still passes', $result === true && $out === '');
+unset($_SERVER['HTTP_ORIGIN']);
 
 // ---------- summary ----------
 echo "::endgroup::\n";
