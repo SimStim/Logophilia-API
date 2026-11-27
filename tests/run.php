@@ -15,9 +15,10 @@ require_once __DIR__ . '/../src/Middleware/RateLimitMiddleware.php';
 require_once __DIR__ . '/../src/Models/APIModels.php';
 
 // Test suite for the Logophilia API. Run with: php tests/run.php
-// Covers the input guard and download counter, list filtering and atomic hash
-// creation, the rate limiter, the email CRLF guard, the API key check, the
-// CORS native-client marker, and the stale-app-key rotation handshake. All
+// Covers the empty manifest, the input guard and download counter, list
+// filtering and atomic hash creation, the rate limiter, the email CRLF guard,
+// the API key check, the CORS native-client marker, and the stale-app-key
+// rotation handshake. All
 // state lives in a scratch directory outside the repository. No mail is ever
 // sent: the email tests stop at the CRLF guard or at an unresolvable domain,
 // before mail().
@@ -90,6 +91,16 @@ function spawn_workers(int $count, array $args): string
     unlink($outFile);
     return $raw;
 }
+
+// ---------- sendFileList: empty manifest ----------
+// Runs first, while the scratch download dir is still empty.
+section('sendFileList empty manifest');
+[$result, $out] = captured(fn() => APIModels::sendFileList());
+$json = json_decode($out, true);
+check('empty manifest is a success with an empty list',
+    $result === true
+    && ($json['status'] ?? '') === 'success'
+    && ($json['freeloot'] ?? null) === []);
 
 // ---------- sendFile: input guard and download counter ----------
 section('sendFile guard + counter');

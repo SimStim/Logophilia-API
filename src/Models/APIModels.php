@@ -269,13 +269,16 @@ class APIModels
                 ))
                 |> array_values(...);
         if (empty($fileList)) {
+            // An empty folder is a deliberate empty manifest, not a failure:
+            // the success status lets clients distinguish it from a malformed
+            // response (design outline §4, "Empty manifest").
             header(header: "Content-Type: application/json; charset=UTF-8");
             echo json_encode([
                 'message' => 'This is the end of the world as we know it: there is no free loot!',
                 'freeloot' => [],
-                'status' => 'error'
+                'status' => 'success'
             ]);
-            return false;
+            return true;
         } else {
             $freeloot = [];
             foreach ($fileList as $fileName) {
@@ -341,6 +344,11 @@ class APIModels
             readfile($filePath);
             return true;
         } else {
+            // A real 404, not a 200 with an error body: a stale page or an
+            // outdated manifest must see the failure status. Missing and
+            // invalid names share the same code on purpose, so probing the
+            // download folder learns nothing beyond "not found".
+            http_response_code(response_code: 404);
             header(header: "Content-Type: application/json; charset=UTF-8");
             echo json_encode([
                 'message' => strtoupper(string: 'File not found.'),
