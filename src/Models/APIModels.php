@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Middleware\CorsMiddleware;
+
 class APIModels
 {
     private const int SMTP_TIMEOUT = 5;
@@ -11,7 +13,14 @@ class APIModels
     private const int MAX_FILE_SIZE_BYTES = self::MAX_FILE_SIZE_MB * 1024 * 1024;
     private const string HASH_EXTENSION = '.hash';
     private const string HASH_ALGORITHM = 'sha256';
+    // Download counters: filename.ext.web.sent for the website and
+    // filename.ext.app.sent for the app — one shared template where only the
+    // channel token differs, so both are the same length and both end in
+    // ".sent", which is the tail the manifest filter and the download guard
+    // already hide. Counters start from zero: pre-channel counts were mixed.
     private const string SENT_EXTENSION = '.sent';
+    private const string WEB_SENT_EXTENSION = '.web' . self::SENT_EXTENSION;
+    private const string APP_SENT_EXTENSION = '.app' . self::SENT_EXTENSION;
 
     private static function verifyEmailDomain(string $email): bool
     {
@@ -322,8 +331,11 @@ class APIModels
             && file_exists($filePath)
             && str_starts_with(haystack: (string)realpath(path: $filePath), needle: DOWNLOADS);
         if ($isAllowed) {
-            // Sent counter beside the file: filename.ext.sent (mirrors the .hash convention).
-            $fileSent = $filePath . self::SENT_EXTENSION;
+            // Per-channel sent counter beside the file (mirrors the .hash
+            // convention): a marked native client syncs via the app channel,
+            // everything else counts as the website.
+            $fileSent = $filePath
+                . (CorsMiddleware::isMarkedClient() ? self::APP_SENT_EXTENSION : self::WEB_SENT_EXTENSION);
             if (($handle = fopen(filename: $fileSent, mode: 'c+')) !== false) {
                 flock(stream: $handle, operation: LOCK_EX);
                 $count = (int)trim((string)stream_get_contents(stream: $handle));

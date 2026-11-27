@@ -111,13 +111,16 @@ file_put_contents(DOWNLOADS . 'Loot Two.pdf', 'B');
 file_put_contents(DOWNLOADS . 'Loot Two.pdf.hash', 'fresh-correct');
 touch(DOWNLOADS . 'Loot Two.pdf', time() - 10);
 file_put_contents(DOWNLOADS . '.hidden', 'x');
+// Counters are per channel: .web.sent (website) and .app.sent (app). A
+// legacy ".sent" sidecar is seeded too: it must stay hidden and uncounted.
 file_put_contents(DOWNLOADS . 'Loot Two.pdf.sent', '7');
+file_put_contents(DOWNLOADS . 'Loot Two.pdf.web.sent', '7');
 file_put_contents($base . '/outside/secret.txt', 'SECRET');
 symlink($base . '/outside/secret.txt', DOWNLOADS . 'Evil.epub');
 
 [$result, $out] = captured(fn() => APIModels::sendFile('Loot One.epub'));
 check('serves a listed file', $result === true && $out === 'A');
-check('download counter created with 1', file_get_contents(DOWNLOADS . 'Loot One.epub.sent') === '1');
+check('download counter created with 1', file_get_contents(DOWNLOADS . 'Loot One.epub.web.sent') === '1');
 
 [$result, $out] = captured(fn() => APIModels::sendFile('../outside/secret.txt'));
 check('blocks ../ traversal', $result === false && str_contains($out, 'FILE NOT FOUND'));
@@ -125,6 +128,10 @@ check('blocks ../ traversal', $result === false && str_contains($out, 'FILE NOT 
 check('blocks .hash files', $result === false && str_contains($out, 'FILE NOT FOUND'));
 [$result, $out] = captured(fn() => APIModels::sendFile('Loot Two.pdf.sent'));
 check('blocks .sent files', $result === false && str_contains($out, 'FILE NOT FOUND'));
+[$result, $out] = captured(fn() => APIModels::sendFile('Loot Two.pdf.web.sent'));
+check('blocks .web.sent sidecars', $result === false && str_contains($out, 'FILE NOT FOUND'));
+[$result, $out] = captured(fn() => APIModels::sendFile('Loot Two.pdf.app.sent'));
+check('blocks .app.sent sidecars', $result === false && str_contains($out, 'FILE NOT FOUND'));
 [$result, $out] = captured(fn() => APIModels::sendFile('.hidden'));
 check('blocks dotfiles', $result === false && str_contains($out, 'FILE NOT FOUND'));
 [$result, $out] = captured(fn() => APIModels::sendFile(''));
@@ -134,14 +141,29 @@ check('blocks symlink escaping the download dir', $result === false && str_conta
 
 [$result, $out] = captured(fn() => APIModels::sendFile('sub/../Loot One.epub'));
 check('canonicalizes sub/../ to the same file', $result === true && $out === 'A');
-check('counter only counts successful sends', file_get_contents(DOWNLOADS . 'Loot One.epub.sent') === '2');
+check('counter only counts successful sends', file_get_contents(DOWNLOADS . 'Loot One.epub.web.sent') === '2');
+
+// The app channel counts into its own sidecar: a marked native client is an
+// app sync, and its downloads never touch the website counter.
+$_SERVER['HTTP_X_CLIENT'] = CorsMiddleware::APP_CLIENT_MARKER;
+[$result, $out] = captured(fn() => APIModels::sendFile('Loot One.epub'));
+check('marked client counts on the app channel',
+    $result === true && $out === 'A' && file_get_contents(DOWNLOADS . 'Loot One.epub.app.sent') === '1');
+check('app download leaves the web counter untouched',
+    file_get_contents(DOWNLOADS . 'Loot One.epub.web.sent') === '2');
+unset($_SERVER['HTTP_X_CLIENT']);
 
 // ---------- sendFile counter under concurrency ----------
 section('sendFile counter under concurrency');
-file_put_contents(DOWNLOADS . 'Loot One.epub.sent', '41');
+file_put_contents(DOWNLOADS . 'Loot One.epub.web.sent', '41');
 $raw = spawn_workers(20, ['download', 'Loot One.epub']);
-check('20 concurrent downloads add exactly 20 (41 -> 61)',
-    substr_count($raw, 'SENT') === 20 && file_get_contents(DOWNLOADS . 'Loot One.epub.sent') === '61');
+check('20 concurrent web downloads add exactly 20 (41 -> 61)',
+    substr_count($raw, 'SENT') === 20 && file_get_contents(DOWNLOADS . 'Loot One.epub.web.sent') === '61');
+
+file_put_contents(DOWNLOADS . 'Loot One.epub.app.sent', '41');
+$raw = spawn_workers(20, ['download', 'Loot One.epub', 'app']);
+check('20 concurrent app downloads add exactly 20 (41 -> 61)',
+    substr_count($raw, 'SENT') === 20 && file_get_contents(DOWNLOADS . 'Loot One.epub.app.sent') === '61');
 
 // ---------- sendFileList: filtering and hashing ----------
 section('sendFileList filtering + hashing');
@@ -347,7 +369,7 @@ unset($_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_REFERER']);
 $_SERVER['REQUEST_METHOD'] = 'GET';
 
 // The native client identifies itself honestly; no Origin or Referer needed.
-$_SERVER['HTTP_X_CLIENT'] = 'eu.logophilia.hermes';
+$_SERVER['HTTP_X_CLIENT'] = CorsMiddleware::APP_CLIENT_MARKER;
 [$result, $out] = $cors();
 check('marked native client passes without Origin or Referer', $result === true && $out === '');
 
@@ -358,13 +380,13 @@ check('marked native client with hostile origin passes', $result === true && $ou
 unset($_SERVER['HTTP_ORIGIN']);
 
 // The marker is matched exactly; a near miss stays subject to the Referer check.
-$_SERVER['HTTP_X_CLIENT'] = 'eu.logophilia.hermes-x';
+$_SERVER['HTTP_X_CLIENT'] = CorsMiddleware::APP_CLIENT_MARKER . '-x';
 [$result, $out] = $cors();
 check('unrecognized marker value gets 403', $result === false && str_contains($out, 'INVALID REFERRER'));
 
 // A stray preflight from the marked client is answered with an empty body.
 // CLI cannot read back the status code, so 204 is asserted as "no JSON body".
-$_SERVER['HTTP_X_CLIENT'] = 'eu.logophilia.hermes';
+$_SERVER['HTTP_X_CLIENT'] = CorsMiddleware::APP_CLIENT_MARKER;
 $_SERVER['REQUEST_METHOD'] = 'OPTIONS';
 [$result, $out] = $cors();
 check('marked client preflight exits with no body', $result === false && $out === '');

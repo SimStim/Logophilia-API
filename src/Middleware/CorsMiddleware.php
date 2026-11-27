@@ -8,6 +8,10 @@ use Exception;
 
 class CorsMiddleware
 {
+    // The reserved marker value native app clients send. Public so tests and
+    // tooling reference the same constant instead of a second literal.
+    public const string APP_CLIENT_MARKER = 'eu.logophilia.hermes';
+
     private array $allowedOrigins = [
 //        "http://localhost:1313",
         'https://logophilia.eu',
@@ -19,9 +23,17 @@ class CorsMiddleware
     // advertised in Access-Control-Allow-Headers, so a web page cannot attach
     // it to a simple request, and a fetch that sets it forces a preflight
     // that still fails below: only honest native clients reach the exemption.
-    private array $allowedClients = [
-        'eu.logophilia.hermes',
+    private static array $allowedClients = [
+        self::APP_CLIENT_MARKER,
     ];
+
+    // A recognized native client has sent the reserved marker header. The
+    // marker is the honest declaration of the client type; browsers cannot
+    // send it, so an unmarked request is the website by definition.
+    public static function isMarkedClient(): bool
+    {
+        return in_array(trim($_SERVER['HTTP_X_CLIENT'] ?? ''), self::$allowedClients, true);
+    }
 
     /**
      * Handle CORS requests
@@ -35,7 +47,7 @@ class CorsMiddleware
         // Referer and no preflight, so the browser-oriented CORS and Referer
         // checks do not apply to it. AuthMiddleware and the rate limiter still
         // apply to exempted requests.
-        if (in_array(trim($_SERVER['HTTP_X_CLIENT'] ?? ''), $this->allowedClients, true)) {
+        if (self::isMarkedClient()) {
             // A stray preflight from the native client is answered here rather
             // than leaking into routing as an unknown route.
             if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {

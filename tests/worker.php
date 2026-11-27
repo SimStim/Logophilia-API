@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
 use App\Models\APIModels;
 
+require_once __DIR__ . '/../src/Middleware/CorsMiddleware.php';
 require_once __DIR__ . '/../src/Middleware/RateLimitMiddleware.php';
 require_once __DIR__ . '/../src/Models/APIModels.php';
 
@@ -18,6 +20,11 @@ define('RATELIMITS', $base . '/ratelimit/');
 $mode = $argv[1] ?? '';
 switch ($mode) {
     case 'download':
+        // Optional third arg 'app': mark the client, so the count lands on
+        // the app channel sidecar instead of the website one.
+        if (($argv[3] ?? '') === 'app') {
+            $_SERVER['HTTP_X_CLIENT'] = CorsMiddleware::APP_CLIENT_MARKER;
+        }
         echo APIModels::sendFile($argv[2] ?? '') ? 'SENT' : 'BLOCKED';
         break;
     case 'list':
