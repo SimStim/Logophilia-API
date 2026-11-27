@@ -23,12 +23,14 @@ use App\Middleware\AuthMiddleware;
 use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
 
-// The single secret is read directly from .env (INI format, no packages).
-// It goes into $_ENV only, never into $_SERVER, so it can never collide with
+// The secrets are read directly from .env (INI format, no packages).
+// They go into $_ENV only, never into $_SERVER, so they can never collide with
 // the HTTP_X_API_KEY header slot that AuthMiddleware reads the provided key from.
 $env = parse_ini_file(filename: __DIR__ . "/../.env") ?: [];
-if (!empty($env["HTTP_X_API_KEY"])) {
-    $_ENV["HTTP_X_API_KEY"] = $env["HTTP_X_API_KEY"];
+foreach (["HTTP_X_API_KEY", "API_APP_KEYS"] as $secret) {
+    if (!empty($env[$secret])) {
+        $_ENV[$secret] = $env[$secret];
+    }
 }
 
 try {

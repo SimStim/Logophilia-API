@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Controllers\APIControllers;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
 use App\Models\APIModels;
 
+require_once __DIR__ . '/../src/Controllers/APIControllers.php';
 require_once __DIR__ . '/../src/Middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../src/Middleware/CorsMiddleware.php';
 require_once __DIR__ . '/../src/Middleware/RateLimitMiddleware.php';
@@ -14,8 +16,8 @@ require_once __DIR__ . '/../src/Models/APIModels.php';
 
 // Test suite for the Logophilia API. Run with: php tests/run.php
 // Covers the input guard and download counter, list filtering and atomic hash
-// creation, the rate limiter, the email CRLF guard, the API key check, and the
-// CORS native-client marker. All
+// creation, the rate limiter, the email CRLF guard, the API key check, the
+// CORS native-client marker, and the stale-app-key rotation handshake. All
 // state lives in a scratch directory outside the repository. No mail is ever
 // sent: the email tests stop at the CRLF guard or at an unresolvable domain,
 // before mail().
@@ -248,6 +250,76 @@ $_ENV['HTTP_X_API_KEY'] = '';
 $_SERVER['HTTP_X_API_KEY'] = 'wrong-test-key';
 [$result, $out] = $auth();
 check('empty expected key never matches', $result === false && str_contains($out, 'INVALID API KEY'));
+
+// ---------- API key rotation: appKeys parsing, stale-key auth, greeting usha ----------
+section('API key rotation');
+$greet = fn(string $method): array => captured(fn() => APIControllers::processGreeting(method: $method));
+
+$_ENV['HTTP_X_API_KEY'] = 'site-key';
+$_ENV['API_APP_KEYS'] = ' app-current , , app-stale1 ,app-stale2 ';
+check('appKeys parses, trims and drops empty entries',
+    AuthMiddleware::appKeys() === ['app-current', 'app-stale1', 'app-stale2']);
+check('stale keys are the tail of the list', AuthMiddleware::staleKeys() === ['app-stale1', 'app-stale2']);
+
+$_SERVER['REQUEST_URI'] = '/';
+$_SERVER['HTTP_X_API_KEY'] = 'app-current';
+[$r] = $auth();
+check('current app key authenticates', $r === true);
+$_SERVER['HTTP_X_API_KEY'] = 'site-key';
+[$r] = $auth();
+check('website key authenticates', $r === true);
+$_SERVER['HTTP_X_API_KEY'] = 'app-stale1';
+[$r, $out] = $auth();
+check('stale app key authenticates on the greeting route', $r === true && $out === '');
+
+$_SERVER['REQUEST_URI'] = '/?x=1';
+[$r] = $auth();
+check('stale app key authenticates on greeting with a query string', $r === true);
+$_SERVER['REQUEST_URI'] = '/download';
+[$r, $out] = $auth();
+check('stale app key refused on other routes', $r === false && str_contains($out, 'INVALID API KEY'));
+
+$_SERVER['REQUEST_URI'] = '/';
+$_SERVER['HTTP_X_API_KEY'] = 'app-stale3';
+[$r, $out] = $auth();
+check('unknown key gets 403 on the greeting route too', $r === false && str_contains($out, 'INVALID API KEY'));
+
+// A missing or empty API_APP_KEYS revokes app keys entirely, fail closed.
+$_ENV['API_APP_KEYS'] = '';
+$_SERVER['HTTP_X_API_KEY'] = 'app-stale1';
+[$r, $out] = $auth();
+check('empty API_APP_KEYS revokes stale keys', $r === false && str_contains($out, 'INVALID API KEY'));
+$_SERVER['HTTP_X_API_KEY'] = 'app-current';
+[$r] = $auth();
+check('empty API_APP_KEYS revokes the current app key too', $r === false);
+$_SERVER['HTTP_X_API_KEY'] = 'site-key';
+[$r] = $auth();
+check('website key survives an empty app key list', $r === true);
+
+// ---------- greeting usha: only stale app key holders learn the current key ----------
+$_ENV['API_APP_KEYS'] = 'app-current,app-stale1,app-stale2';
+
+$_SERVER['HTTP_X_API_KEY'] = 'app-stale1';
+[, $out] = $greet('GET');
+$json = json_decode($out, true);
+check('stale key greeting carries usha = current key', ($json['usha'] ?? null) === 'app-current');
+check('stale key greeting keeps the regular fields',
+    ($json['message'] ?? '') === 'Welcome to Logophilia API.' && ($json['status'] ?? '') === 'success');
+
+$_SERVER['HTTP_X_API_KEY'] = 'app-current';
+[, $out] = $greet('GET');
+check('current key greeting reveals nothing', !array_key_exists('usha', (array)json_decode($out, true)));
+$_SERVER['HTTP_X_API_KEY'] = 'site-key';
+[, $out] = $greet('GET');
+check('website key greeting reveals nothing', !array_key_exists('usha', (array)json_decode($out, true)));
+unset($_SERVER['HTTP_X_API_KEY']);
+[, $out] = $greet('GET');
+check('missing key greeting reveals nothing', !array_key_exists('usha', (array)json_decode($out, true)));
+$_SERVER['HTTP_X_API_KEY'] = 'app-stale1';
+[, $out] = $greet('POST');
+check('non-GET greeting reveals nothing', !array_key_exists('usha', (array)json_decode($out, true)));
+
+unset($_SERVER['HTTP_X_API_KEY'], $_ENV['API_APP_KEYS']);
 
 // ---------- CorsMiddleware: browser checks and the native-client marker ----------
 section('CorsMiddleware');
