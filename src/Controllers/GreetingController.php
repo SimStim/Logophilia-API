@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Http\Responder;
 use App\Http\Result;
 use App\Middleware\AuthMiddleware;
 
@@ -24,9 +25,9 @@ final class GreetingController extends Controller
             if (in_array($_SERVER['HTTP_X_API_KEY'] ?? '', AuthMiddleware::staleKeys(), true)) {
                 $payload['usha'] = AuthMiddleware::appKeys()[0];
             }
-            return self::respond(Result::json($payload));
+            return Responder::send(Result::json($payload));
         }
-        return self::respond(Result::json([
+        return Responder::send(Result::json([
             "message" => "This is Logophilia API, and you're very pushy.",
             "status" => "partial success"
         ]));

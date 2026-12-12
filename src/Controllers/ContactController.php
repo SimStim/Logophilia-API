@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Http\Responder;
+use App\Http\Result;
 use App\Services\ContactService;
 
 final class ContactController extends Controller
@@ -20,14 +22,12 @@ final class ContactController extends Controller
         if (strlen($message) < 10)
             $errors[] = 'Message is required (minimum 10 characters).';
         if (!empty($errors)) {
-            http_response_code(response_code: 422);
-            echo json_encode([
+            return Responder::send(Result::json([
                 'message' => strtoupper(implode(separator: " / ", array: $errors)),
                 'status' => 'error'
-            ]);
-            return false;
+            ], 422));
         }
-        return self::respond(ContactService::process(
+        return Responder::send(ContactService::process(
             email: $email,
             message: $message,
             consent: $consent,

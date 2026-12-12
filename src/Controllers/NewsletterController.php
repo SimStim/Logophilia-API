@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Http\Responder;
+use App\Http\Result;
 use App\Services\NewsletterService;
 
 final class NewsletterController extends Controller
@@ -14,14 +16,12 @@ final class NewsletterController extends Controller
         $email = $_POST["email"] ?? "";
         $consent = $_POST["consent"] ?? "";
         if (!$email) {
-            http_response_code(response_code: 422);
-            echo json_encode([
+            return Responder::send(Result::json([
                 'message' => strtoupper(string: "A valid email address is required."),
                 'status' => 'error'
-            ]);
-            return false;
+            ], 422));
         }
-        return self::respond(NewsletterService::process(
+        return Responder::send(NewsletterService::process(
             email: $email,
             consent: $consent,
             ip: $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',

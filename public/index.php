@@ -20,6 +20,8 @@ use App\Controllers\FreeLootController;
 use App\Controllers\GreetingController;
 use App\Controllers\NewsletterController;
 use App\Controllers\SubmissionController;
+use App\Http\Responder;
+use App\Http\Result;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
@@ -60,10 +62,8 @@ switch ($route) {
     case "/submission":
         return SubmissionController::processSubmission($method);
     default:
-        http_response_code(response_code: 404);
-        echo json_encode([
+        return Responder::send(Result::json([
             'message' => strtoupper(string: 'Route not defined.'),
             'status' => 'error'
-        ]);
-        return false;
+        ], 404));
 }
