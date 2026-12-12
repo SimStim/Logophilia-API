@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace App\Middleware;
 
-use Exception;
+use App\Http\Responder;
+use App\Http\Result;
 
 class CorsMiddleware
 {
@@ -39,7 +40,7 @@ class CorsMiddleware
      * Handle CORS requests
      * @param bool $testing
      * @return void
-     * @throws Exception
+     * @throws \Exception
      */
     public function handle(bool $testing = false): void
     {
@@ -51,9 +52,7 @@ class CorsMiddleware
             // A stray preflight from the native client is answered here rather
             // than leaking into routing as an unknown route.
             if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-                http_response_code(response_code: 204);
-                if ($testing) throw new Exception(message: 'EXIT');
-                exit;
+                Responder::abort(Result::empty(204), $testing);
             }
             return;
         }
@@ -67,19 +66,14 @@ class CorsMiddleware
             header(header: "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Api-key");
         } elseif ($origin) {
             // If Origin is present but not allowed, deny access
-            http_response_code(response_code: 403);
-            echo json_encode([
+            Responder::abort(Result::json([
                 'status' => 'error',
                 'message' => strtoupper(string: 'Access forbidden for invalid origin.')
-            ]);
-            if ($testing) throw new Exception(message: 'EXIT');
-            exit;
+            ], 403), $testing);
         }
         // Handle preflight requests
         if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-            http_response_code(response_code: 204);
-            if ($testing) throw new Exception(message: 'EXIT');
-            exit;
+            Responder::abort(Result::empty(204), $testing);
         }
         // Referrer check (for direct access or from other sites)
         // If it's not a CORS request (no Origin), we check Referer
@@ -91,13 +85,10 @@ class CorsMiddleware
                 $isAllowedReferer = true;
             }
             if (!$isAllowedReferer) {
-                http_response_code(response_code: 403);
-                echo json_encode([
+                Responder::abort(Result::json([
                     'status' => 'error',
                     'message' => strtoupper(string: 'Access forbidden for invalid referrer.')
-                ]);
-                if ($testing) throw new Exception(message: 'EXIT');
-                exit;
+                ], 403), $testing);
             }
         }
     }

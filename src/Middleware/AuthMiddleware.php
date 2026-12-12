@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace App\Middleware;
 
-use Exception;
+use App\Http\Responder;
+use App\Http\Result;
 
 class AuthMiddleware
 {
@@ -44,20 +45,17 @@ class AuthMiddleware
      * Handle the authentication request
      * @param bool $testing
      * @return void
-     * @throws Exception
+     * @throws \Exception
      */
     public function handle(bool $testing = false): void
     {
         $apiKey = $_SERVER['HTTP_X_API_KEY'] ?? null;
         // Empty string counts as missing: it must never match an unset or empty expected key.
         if ($apiKey === null || $apiKey === '') {
-            http_response_code(response_code: 401);
-            echo json_encode([
+            Responder::abort(Result::json([
                 'status' => 'error',
                 'message' => strtoupper(string: 'Unauthorized: API Key is missing.')
-            ]);
-            if ($testing) throw new Exception(message: 'EXIT');
-            exit;
+            ], 401), $testing);
         }
         // Current keys are accepted on every route. A stale app key is accepted
         // only on the greeting route, where the app picks up the current key
@@ -69,13 +67,10 @@ class AuthMiddleware
         $staleAppKey = in_array($apiKey, self::staleKeys(), true) && $route === '/';
         // Strict comparison: the expected key from .env must match exactly, or fail closed.
         if (!in_array($apiKey, $this->validKeys, true) && !$staleAppKey) {
-            http_response_code(response_code: 403);
-            echo json_encode([
+            Responder::abort(Result::json([
                 'status' => 'error',
                 'message' => strtoupper(string: 'Forbidden: Invalid API Key.')
-            ]);
-            if ($testing) throw new Exception(message: 'EXIT');
-            exit;
+            ], 403), $testing);
         }
     }
 }

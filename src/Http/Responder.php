@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use Exception;
+
 /**
  * The single place that turns a Result into an actual HTTP response:
  * status code, headers, JSON body, or file stream.
@@ -24,8 +26,24 @@ final class Responder
             readfile($result->file);
             return true;
         }
-        header(header: "Content-Type: application/json; charset=UTF-8");
-        echo json_encode($result->body);
+        if ($result->body !== null) {
+            header(header: "Content-Type: application/json; charset=UTF-8");
+            echo json_encode($result->body);
+        }
         return $result->status < 400;
+    }
+
+    /**
+     * Send a response and stop the request. Used by middleware, which must not
+     * let routing continue after rejecting a request. Tests get an exception
+     * instead of a process exit.
+     */
+    public static function abort(Result $result, bool $testing = false): never
+    {
+        self::send($result);
+        if ($testing) {
+            throw new Exception(message: 'EXIT');
+        }
+        exit;
     }
 }

@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace App\Middleware;
 
-use Exception;
+use App\Http\Responder;
+use App\Http\Result;
 
 class RateLimitMiddleware
 {
@@ -15,7 +16,7 @@ class RateLimitMiddleware
      * Limit POST requests per client IP and route (fixed window, file based).
      * @param bool $testing
      * @return void
-     * @throws Exception
+     * @throws \Exception
      */
     public function handle(bool $testing = false): void
     {
@@ -39,15 +40,12 @@ class RateLimitMiddleware
         }
         if ($count >= self::MAX_REQUESTS) {
             header(header: 'Retry-After: ' . ($windowStart + self::WINDOW_SECONDS - $now));
-            http_response_code(response_code: 429);
-            echo json_encode([
-                'status' => 'error',
-                'message' => strtoupper(string: 'Too many requests. Please try again later.')
-            ]);
             flock(stream: $handle, operation: LOCK_UN);
             fclose($handle);
-            if ($testing) throw new Exception(message: 'EXIT');
-            exit;
+            Responder::abort(Result::json([
+                'status' => 'error',
+                'message' => strtoupper(string: 'Too many requests. Please try again later.')
+            ], 429), $testing);
         }
         $count++;
         ftruncate($handle, 0);

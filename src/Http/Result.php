@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace App\Http;
 
 /**
- * A controller response in data form: the model decides status and payload,
- * the controller is the only place that emits it with header()/echo/readfile().
+ * HTTP response data. A null body means "no body" (e.g. 204 No Content).
  */
 final readonly class Result
 {
     private function __construct(
         public int $status,
-        public array $body = [],
+        public ?array $body = null,
         public ?string $file = null,
     ) {
     }
@@ -25,5 +24,10 @@ final readonly class Result
     public static function file(string $path, int $status = 200): self
     {
         return new self(status: $status, file: $path);
+    }
+
+    public static function empty(int $status = 204): self
+    {
+        return new self(status: $status);
     }
 }
