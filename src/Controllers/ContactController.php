@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Models\APIModels;
+use App\Services\ContactService;
 
 final class ContactController extends Controller
 {
@@ -27,6 +27,11 @@ final class ContactController extends Controller
             ]);
             return false;
         }
-        return APIModels::processContact(email: $email, message: $message, consent: $consent);
+        return self::respond(ContactService::process(
+            email: $email,
+            message: $message,
+            consent: $consent,
+            ip: $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',
+        ));
     }
 }

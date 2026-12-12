@@ -8,18 +8,8 @@ if (PHP_VERSION_ID < 80500) {
     exit("PHP 8.5 or newer is required.");
 }
 
-// Class loading without composer: every class is required explicitly.
-require_once __DIR__ . "/../src/Controllers/Controller.php";
-require_once __DIR__ . "/../src/Controllers/ContactController.php";
-require_once __DIR__ . "/../src/Controllers/DownloadController.php";
-require_once __DIR__ . "/../src/Controllers/FreeLootController.php";
-require_once __DIR__ . "/../src/Controllers/GreetingController.php";
-require_once __DIR__ . "/../src/Controllers/NewsletterController.php";
-require_once __DIR__ . "/../src/Controllers/SubmissionController.php";
-require_once __DIR__ . "/../src/Middleware/AuthMiddleware.php";
-require_once __DIR__ . "/../src/Middleware/CorsMiddleware.php";
-require_once __DIR__ . "/../src/Middleware/RateLimitMiddleware.php";
-require_once __DIR__ . "/../src/Models/APIModels.php";
+// Composer PSR-4 autoloading for App\ classes under src/.
+require_once __DIR__ . "/../vendor/autoload.php";
 define(constant_name: "DOWNLOADS", value: realpath(path: __DIR__ . "/../downloads/") . "/");
 define(constant_name: "UPLOADS", value: realpath(path: __DIR__ . "/../uploads/") . "/");
 const RATELIMITS = __DIR__ . "/../ratelimits/";

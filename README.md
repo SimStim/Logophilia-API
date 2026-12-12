@@ -24,4 +24,4 @@ This API is restricted to requests originating from `logophilia.eu`.
   exemption. API key and rate limiting still apply.
 - **Middleware**: Handled by `App\Middleware\CorsMiddleware` and `App\Middleware\AuthMiddleware`.
 - **Rate Limiting**: POST endpoints are limited per client IP and route (4 per hour) by `App\Middleware\RateLimitMiddleware`.
-- **Tests**: `php tests/run.php` runs the test suite (guards, atomic counters, rate limiter, email guard, API key check).
+- **Tests**: `composer install` once, then `composer test` (or `php tests/run.php`) runs the test suite (guards, atomic counters, rate limiter, email guard, API key check).

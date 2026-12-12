@@ -1,4 +1,5 @@
 .env
+vendor/
 public/awstats-icon
 public/awstatsicons
 public/icon/

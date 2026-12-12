@@ -2,18 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Controllers\DownloadController;
+use App\Controllers\FreeLootController;
 use App\Controllers\GreetingController;
+use App\Controllers\NewsletterController;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
-use App\Models\APIModels;
 
-require_once __DIR__ . '/../src/Controllers/Controller.php';
-require_once __DIR__ . '/../src/Controllers/GreetingController.php';
-require_once __DIR__ . '/../src/Middleware/AuthMiddleware.php';
-require_once __DIR__ . '/../src/Middleware/CorsMiddleware.php';
-require_once __DIR__ . '/../src/Middleware/RateLimitMiddleware.php';
-require_once __DIR__ . '/../src/Models/APIModels.php';
+require_once __DIR__ . '/../vendor/autoload.php';
 
 // Test suite for the Logophilia API. Run with: php tests/run.php
 // Covers the empty manifest, the input guard and download counter, list
@@ -77,6 +74,22 @@ function captured(callable $fn): array
     return [$result, ob_get_clean()];
 }
 
+// Download and newsletter tests exercise the controllers, because the models
+// now return a Result and never emit headers or bodies themselves.
+$download = function (string $fileName): array {
+    return captured(function () use ($fileName): bool {
+        $_GET['fileName'] = $fileName;
+        return DownloadController::processDownload('GET');
+    });
+};
+
+$newsletter = function (string $email, string $consent): array {
+    return captured(function () use ($email, $consent): bool {
+        $_POST = ['email' => $email, 'consent' => $consent];
+        return NewsletterController::processNewsletter('POST');
+    });
+};
+
 // Runs $count worker processes in parallel and returns their combined output.
 function spawn_workers(int $count, array $args): string
 {
@@ -96,7 +109,7 @@ function spawn_workers(int $count, array $args): string
 // ---------- sendFileList: empty manifest ----------
 // Runs first, while the scratch download dir is still empty.
 section('sendFileList empty manifest');
-[$result, $out] = captured(fn() => APIModels::sendFileList());
+[$result, $out] = captured(fn() => FreeLootController::processFreeLoot('GET'));
 $json = json_decode($out, true);
 check('empty manifest is a success with an empty list',
     $result === true
@@ -119,35 +132,35 @@ file_put_contents(DOWNLOADS . 'Loot Two.pdf.web.sent', '7');
 file_put_contents($base . '/outside/secret.txt', 'SECRET');
 symlink($base . '/outside/secret.txt', DOWNLOADS . 'Evil.epub');
 
-[$result, $out] = captured(fn() => APIModels::sendFile('Loot One.epub'));
+[$result, $out] = $download('Loot One.epub');
 check('serves a listed file', $result === true && $out === 'A');
 check('download counter created with 1', file_get_contents(DOWNLOADS . 'Loot One.epub.web.sent') === '1');
 
-[$result, $out] = captured(fn() => APIModels::sendFile('../outside/secret.txt'));
+[$result, $out] = $download('../outside/secret.txt');
 check('blocks ../ traversal', $result === false && str_contains($out, 'FILE NOT FOUND'));
-[$result, $out] = captured(fn() => APIModels::sendFile('Loot One.epub.hash'));
+[$result, $out] = $download('Loot One.epub.hash');
 check('blocks .hash files', $result === false && str_contains($out, 'FILE NOT FOUND'));
-[$result, $out] = captured(fn() => APIModels::sendFile('Loot Two.pdf.sent'));
+[$result, $out] = $download('Loot Two.pdf.sent');
 check('blocks .sent files', $result === false && str_contains($out, 'FILE NOT FOUND'));
-[$result, $out] = captured(fn() => APIModels::sendFile('Loot Two.pdf.web.sent'));
+[$result, $out] = $download('Loot Two.pdf.web.sent');
 check('blocks .web.sent sidecars', $result === false && str_contains($out, 'FILE NOT FOUND'));
-[$result, $out] = captured(fn() => APIModels::sendFile('Loot Two.pdf.app.sent'));
+[$result, $out] = $download('Loot Two.pdf.app.sent');
 check('blocks .app.sent sidecars', $result === false && str_contains($out, 'FILE NOT FOUND'));
-[$result, $out] = captured(fn() => APIModels::sendFile('.hidden'));
+[$result, $out] = $download('.hidden');
 check('blocks dotfiles', $result === false && str_contains($out, 'FILE NOT FOUND'));
-[$result, $out] = captured(fn() => APIModels::sendFile(''));
+[$result, $out] = $download('');
 check('blocks empty name', $result === false && str_contains($out, 'FILE NOT FOUND'));
-[$result, $out] = captured(fn() => APIModels::sendFile('Evil.epub'));
+[$result, $out] = $download('Evil.epub');
 check('blocks symlink escaping the download dir', $result === false && str_contains($out, 'FILE NOT FOUND'));
 
-[$result, $out] = captured(fn() => APIModels::sendFile('sub/../Loot One.epub'));
+[$result, $out] = $download('sub/../Loot One.epub');
 check('canonicalizes sub/../ to the same file', $result === true && $out === 'A');
 check('counter only counts successful sends', file_get_contents(DOWNLOADS . 'Loot One.epub.web.sent') === '2');
 
 // The app channel counts into its own sidecar: a marked native client is an
 // app sync, and its downloads never touch the website counter.
 $_SERVER['HTTP_X_CLIENT'] = CorsMiddleware::APP_CLIENT_MARKER;
-[$result, $out] = captured(fn() => APIModels::sendFile('Loot One.epub'));
+[$result, $out] = $download('Loot One.epub');
 check('marked client counts on the app channel',
     $result === true && $out === 'A' && file_get_contents(DOWNLOADS . 'Loot One.epub.app.sent') === '1');
 check('app download leaves the web counter untouched',
@@ -168,7 +181,7 @@ check('20 concurrent app downloads add exactly 20 (41 -> 61)',
 
 // ---------- sendFileList: filtering and hashing ----------
 section('sendFileList filtering + hashing');
-[$result, $out] = captured(fn() => APIModels::sendFileList());
+[$result, $out] = captured(fn() => FreeLootController::processFreeLoot('GET'));
 $json = json_decode($out, true);
 $sha256ByName = array_column(array: $json['freeloot'] ?? [], column_key: 'sha256', index_key: 'name');
 check('lists only the two loot files', $result === true
@@ -237,9 +250,9 @@ check('20 concurrent posts: exactly 4 admitted',
 
 // ---------- verifyEmail CRLF guard (via processNewsletter, no mail sent) ----------
 section('verifyEmail CRLF guard');
-[$result, $out] = captured(fn() => APIModels::processNewsletter("x\r\nBcc: victim@evil.com", 'yes'));
+[$result, $out] = $newsletter("x\r\nBcc: victim@evil.com", 'yes');
 check('rejects CRLF injection before DNS/SMTP', $result === false && str_contains($out, 'INVALID CHARACTERS'));
-[$result, $out] = captured(fn() => APIModels::processNewsletter('reader@nonexistent-abc.example', 'yes'));
+[$result, $out] = $newsletter('reader@nonexistent-abc.example', 'yes');
 check('clean email proceeds to domain check', $result === false && str_contains($out, 'DOMAIN COULD NOT BE FOUND'));
 
 // ---------- AuthMiddleware: expected key vs provided header slot ----------

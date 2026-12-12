@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Models\APIModels;
+use App\Services\NewsletterService;
 
 final class NewsletterController extends Controller
 {
@@ -21,6 +21,10 @@ final class NewsletterController extends Controller
             ]);
             return false;
         }
-        return APIModels::processNewsletter(email: $email, consent: $consent);
+        return self::respond(NewsletterService::process(
+            email: $email,
+            consent: $consent,
+            ip: $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',
+        ));
     }
 }

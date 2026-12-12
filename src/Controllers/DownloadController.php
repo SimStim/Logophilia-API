@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Models\APIModels;
+use App\Middleware\CorsMiddleware;
+use App\Services\DownloadService;
 
 final class DownloadController extends Controller
 {
     public static function processDownload(string $method): bool
     {
         if (!self::checkMethod(actualMethod: $method, permittedMethod: 'GET')) return false;
-        return APIModels::sendFile(fileName: $_GET['fileName'] ?? "");
+        return self::respond(DownloadService::sendFile(
+            fileName: $_GET['fileName'] ?? "",
+            isApp: CorsMiddleware::isMarkedClient(),
+        ));
     }
 }

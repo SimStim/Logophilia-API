@@ -2,13 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Controllers\DownloadController;
+use App\Controllers\FreeLootController;
 use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
-use App\Models\APIModels;
 
-require_once __DIR__ . '/../src/Middleware/CorsMiddleware.php';
-require_once __DIR__ . '/../src/Middleware/RateLimitMiddleware.php';
-require_once __DIR__ . '/../src/Models/APIModels.php';
+require_once __DIR__ . '/../vendor/autoload.php';
 
 // Test fixture workers run in their own PHP process, spawned by tests/run.php.
 // The scratch directory must match the one used there.
@@ -25,10 +24,11 @@ switch ($mode) {
         if (($argv[3] ?? '') === 'app') {
             $_SERVER['HTTP_X_CLIENT'] = CorsMiddleware::APP_CLIENT_MARKER;
         }
-        echo APIModels::sendFile($argv[2] ?? '') ? 'SENT' : 'BLOCKED';
+        $_GET['fileName'] = $argv[2] ?? '';
+        echo DownloadController::processDownload('GET') ? 'SENT' : 'BLOCKED';
         break;
     case 'list':
-        APIModels::sendFileList();
+        FreeLootController::processFreeLoot('GET');
         break;
     case 'limit':
         $_SERVER['REQUEST_METHOD'] = 'POST';
