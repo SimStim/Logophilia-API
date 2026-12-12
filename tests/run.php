@@ -6,6 +6,7 @@ use App\Controllers\DownloadController;
 use App\Controllers\FreeLootController;
 use App\Controllers\GreetingController;
 use App\Controllers\NewsletterController;
+use App\Controllers\SubmissionController;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
@@ -74,7 +75,7 @@ function captured(callable $fn): array
     return [$result, ob_get_clean()];
 }
 
-// Download and newsletter tests exercise the controllers, because the models
+// Download and newsletter tests exercise the controllers, because the services
 // now return a Result and never emit headers or bodies themselves.
 $download = function (string $fileName): array {
     return captured(function () use ($fileName): bool {
@@ -254,6 +255,34 @@ section('verifyEmail CRLF guard');
 check('rejects CRLF injection before DNS/SMTP', $result === false && str_contains($out, 'INVALID CHARACTERS'));
 [$result, $out] = $newsletter('reader@nonexistent-abc.example', 'yes');
 check('clean email proceeds to domain check', $result === false && str_contains($out, 'DOMAIN COULD NOT BE FOUND'));
+
+// ---------- array request values ----------
+// PHP turns "email[]=x" into an array. The controllers must coerce that to an
+// empty string instead of passing it to a string parameter (TypeError / 500).
+section('array request values');
+[$result, $out] = captured(function (): bool {
+    $_POST = ['email' => ['x'], 'consent' => ['y']];
+    return NewsletterController::processNewsletter('POST');
+});
+check('array email is rejected as invalid, not a fatal',
+    $result === false && str_contains($out, 'A VALID EMAIL ADDRESS IS REQUIRED'));
+
+[$result, $out] = captured(function (): bool {
+    $_GET = ['fileName' => ['x']];
+    return DownloadController::processDownload('GET');
+});
+check('array fileName is rejected as not found, not a fatal',
+    $result === false && str_contains($out, 'FILE NOT FOUND'));
+
+[$result, $out] = captured(function (): bool {
+    $_FILES = ['manuscript' => ['error' => [0], 'size' => [1], 'tmp_name' => ['/tmp'], 'name' => ['a.txt']]];
+    return SubmissionController::processSubmission('POST');
+});
+check('nested file upload is rejected as malformed',
+    $result === false && str_contains($out, 'MALFORMED FILE UPLOAD'));
+$_POST = [];
+$_GET = [];
+$_FILES = [];
 
 // ---------- AuthMiddleware: expected key vs provided header slot ----------
 section('AuthMiddleware');

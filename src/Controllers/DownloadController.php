@@ -14,7 +14,7 @@ final class DownloadController extends Controller
     {
         if (!self::checkMethod(actualMethod: $method, permittedMethod: 'GET')) return false;
         return Responder::send(DownloadService::sendFile(
-            fileName: $_GET['fileName'] ?? "",
+            fileName: self::queryString('fileName'),
             isApp: CorsMiddleware::isMarkedClient(),
         ));
     }

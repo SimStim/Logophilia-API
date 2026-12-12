@@ -1,6 +1,33 @@
 # Logophilia-API
 
-Just a simple API for Logophilia.EU. No framework, no external dependencies.
+Just a simple API for Logophilia.EU. No framework; Composer is used only for PSR-4
+autoloading.
+
+## Documentation
+
+- [Endpoint reference](docs/ENDPOINTS.md)
+
+## Requirements
+
+- PHP 8.5 or newer
+- Composer
+- Writable `downloads/` and `uploads/` directories (the API refuses to start if either is missing)
+
+## Development
+
+```sh
+composer install
+composer test
+```
+
+## Project structure
+
+- `public/index.php` — bootstrap, middleware, routing
+- `src/Controllers/` — parse requests, call services, return a `Result`
+- `src/Services/` — email verification, mail, submissions, downloads
+- `src/Middleware/` — CORS, API key authentication, rate limiting
+- `src/Http/` — `Result` response data and the `Responder` emitter
+- `tests/` — custom test suite
 
 ## Security
 
@@ -22,6 +49,9 @@ This API is restricted to requests originating from `logophilia.eu`.
 - **Native Clients**: A mobile app that sends the reserved `X-Client: eu.logophilia.hermes` header (exact value) is
   exempt from the CORS and Referrer checks. The header is not CORS-safelisted, so a web page cannot reach the
   exemption. API key and rate limiting still apply.
-- **Middleware**: Handled by `App\Middleware\CorsMiddleware` and `App\Middleware\AuthMiddleware`.
+- **Middleware**: Handled by `App\Middleware\CorsMiddleware`, `App\Middleware\AuthMiddleware`, and
+  `App\Middleware\RateLimitMiddleware`.
 - **Rate Limiting**: POST endpoints are limited per client IP and route (4 per hour) by `App\Middleware\RateLimitMiddleware`.
+- **Download Safety**: Hidden files, `.hash` files, `.sent` counters, symlinks, and paths outside `downloads/` are rejected.
+- **Error Handling**: Uncaught exceptions are logged server-side and returned as a generic JSON `500` response.
 - **Tests**: `composer install` once, then `composer test` (or `php tests/run.php`) runs the test suite (guards, atomic counters, rate limiter, email guard, API key check).

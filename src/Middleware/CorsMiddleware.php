@@ -52,7 +52,7 @@ class CorsMiddleware
             // A stray preflight from the native client is answered here rather
             // than leaking into routing as an unknown route.
             if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-                Responder::abort(Result::empty(204), $testing);
+                Responder::terminate(Result::empty(204), $testing);
             }
             return;
         }
@@ -66,14 +66,14 @@ class CorsMiddleware
             header(header: "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Api-key");
         } elseif ($origin) {
             // If Origin is present but not allowed, deny access
-            Responder::abort(Result::json([
+            Responder::terminate(Result::json([
                 'status' => 'error',
                 'message' => strtoupper(string: 'Access forbidden for invalid origin.')
             ], 403), $testing);
         }
         // Handle preflight requests
         if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-            Responder::abort(Result::empty(204), $testing);
+            Responder::terminate(Result::empty(204), $testing);
         }
         // Referrer check (for direct access or from other sites)
         // If it's not a CORS request (no Origin), we check Referer
@@ -85,7 +85,7 @@ class CorsMiddleware
                 $isAllowedReferer = true;
             }
             if (!$isAllowedReferer) {
-                Responder::abort(Result::json([
+                Responder::terminate(Result::json([
                     'status' => 'error',
                     'message' => strtoupper(string: 'Access forbidden for invalid referrer.')
                 ], 403), $testing);

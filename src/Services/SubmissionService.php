@@ -21,6 +21,21 @@ final class SubmissionService
         }
         // Get first and only file
         $file = reset(array: $files);
+        // A crafted field name such as "manuscript[]" makes PHP nest the upload
+        // data one level deeper, so every expected key becomes an array.
+        if (
+            !is_array($file)
+            || !isset($file['error'], $file['size'], $file['tmp_name'], $file['name'])
+            || !is_int($file['error'])
+            || !is_int($file['size'])
+            || !is_string($file['tmp_name'])
+            || !is_string($file['name'])
+        ) {
+            return Result::json([
+                'message' => strtoupper(string: 'Malformed file upload.'),
+                'status' => 'error'
+            ], 400);
+        }
         if ($file['error'] !== UPLOAD_ERR_OK) {
             $errorMessage = match ($file['error']) {
                 UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'File too large',

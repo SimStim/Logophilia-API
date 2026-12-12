@@ -1,5 +1,11 @@
 .env
 vendor/
+/ratelimits/*
+!/ratelimits/.pleaseincludethisfolderintherepogitpleaseplease
+/downloads/*
+!/downloads/.pleaseincludethisfolderintherepogitpleaseplease
+/uploads/*
+!/uploads/.pleaseincludethisfolderintherepogitpleaseplease
 public/awstats-icon
 public/awstatsicons
 public/icon/

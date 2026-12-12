@@ -42,7 +42,7 @@ class RateLimitMiddleware
             header(header: 'Retry-After: ' . ($windowStart + self::WINDOW_SECONDS - $now));
             flock(stream: $handle, operation: LOCK_UN);
             fclose($handle);
-            Responder::abort(Result::json([
+            Responder::terminate(Result::json([
                 'status' => 'error',
                 'message' => strtoupper(string: 'Too many requests. Please try again later.')
             ], 429), $testing);

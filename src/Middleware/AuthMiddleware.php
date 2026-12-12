@@ -52,7 +52,7 @@ class AuthMiddleware
         $apiKey = $_SERVER['HTTP_X_API_KEY'] ?? null;
         // Empty string counts as missing: it must never match an unset or empty expected key.
         if ($apiKey === null || $apiKey === '') {
-            Responder::abort(Result::json([
+            Responder::terminate(Result::json([
                 'status' => 'error',
                 'message' => strtoupper(string: 'Unauthorized: API Key is missing.')
             ], 401), $testing);
@@ -67,7 +67,7 @@ class AuthMiddleware
         $staleAppKey = in_array($apiKey, self::staleKeys(), true) && $route === '/';
         // Strict comparison: the expected key from .env must match exactly, or fail closed.
         if (!in_array($apiKey, $this->validKeys, true) && !$staleAppKey) {
-            Responder::abort(Result::json([
+            Responder::terminate(Result::json([
                 'status' => 'error',
                 'message' => strtoupper(string: 'Forbidden: Invalid API Key.')
             ], 403), $testing);

@@ -28,7 +28,7 @@ final class Responder
         }
         if ($result->body !== null) {
             header(header: "Content-Type: application/json; charset=UTF-8");
-            echo json_encode($result->body);
+            echo json_encode($result->body, JSON_INVALID_UTF8_SUBSTITUTE);
         }
         return $result->status < 400;
     }
@@ -38,7 +38,7 @@ final class Responder
      * let routing continue after rejecting a request. Tests get an exception
      * instead of a process exit.
      */
-    public static function abort(Result $result, bool $testing = false): never
+    public static function terminate(Result $result, bool $testing = false): never
     {
         self::send($result);
         if ($testing) {

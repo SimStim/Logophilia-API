@@ -13,9 +13,9 @@ final class ContactController extends Controller
     public static function processContact(string $method): bool
     {
         if (!self::checkMethod(actualMethod: $method, permittedMethod: 'POST')) return false;
-        $email = $_POST["email"] ?? "";
-        $message = $_POST["message"] ?? "";
-        $consent = $_POST["consent"] ?? "";
+        $email = self::postString('email');
+        $message = self::postString('message');
+        $consent = self::postString('consent');
         $errors = [];
         if (!$email)
             $errors[] = 'A valid email address is required.';

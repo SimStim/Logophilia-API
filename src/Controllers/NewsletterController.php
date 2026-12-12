@@ -13,8 +13,8 @@ final class NewsletterController extends Controller
     public static function processNewsletter(string $method): bool
     {
         if (!self::checkMethod(actualMethod: $method, permittedMethod: 'POST')) return false;
-        $email = $_POST["email"] ?? "";
-        $consent = $_POST["consent"] ?? "";
+        $email = self::postString('email');
+        $consent = self::postString('consent');
         if (!$email) {
             return Responder::send(Result::json([
                 'message' => strtoupper(string: "A valid email address is required."),
