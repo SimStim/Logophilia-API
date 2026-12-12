@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Config;
 use App\Http\Result;
 
 final class SubmissionService
 {
-    private const int MAX_FILE_SIZE_MB = 10;
-    private const int MAX_FILE_SIZE_BYTES = self::MAX_FILE_SIZE_MB * 1024 * 1024;
-
-    public static function process(array $files): Result
+    public static function process(array $files, Config $config): Result
     {
         if (empty($files) || count($files) !== 1) {
             return Result::json([
@@ -54,9 +52,9 @@ final class SubmissionService
                 'status' => 'error'
             ], 400);
         }
-        if ($file['size'] > self::MAX_FILE_SIZE_BYTES) {
+        if ($file['size'] > $config->maxUploadMb * 1024 * 1024) {
             return Result::json([
-                'message' => strtoupper(string: "File exceeds " . self::MAX_FILE_SIZE_MB . " MB limit."),
+                'message' => strtoupper(string: "File exceeds " . $config->maxUploadMb . " MB limit."),
                 'status' => 'error'
             ], 400);
         }
@@ -65,7 +63,7 @@ final class SubmissionService
         $fileHash = hash_file(algo: 'sha256', filename: $file['tmp_name']);
         $extension = pathinfo(path: $file['name'], flags: PATHINFO_EXTENSION);
         $filename = $fileHash . ($extension ? "-" . $extension : "");
-        $destination = UPLOADS . $filename;
+        $destination = $config->uploads . $filename;
         // Move uploaded file
         if (!move_uploaded_file($file['tmp_name'], $destination)) {
             return Result::json([
@@ -76,15 +74,15 @@ final class SubmissionService
         // Send email notification for new upload
         $message = sprintf(
             "A new manuscript submission has been processed:\r\n\n"
-            . "scp logophilia:" . UPLOADS . "%s .",
+            . "scp logophilia:" . $config->uploads . "%s .",
             $filename
         );
         $headers = [
-            'From: postmaster@logophilia.eu',
+            'From: ' . $config->submissionFrom,
             'X-Mailer: PHP/' . phpversion(),
         ];
         if (!Mailer::send(
-            to: "idoru.toei@logophilia.eu",
+            to: $config->submissionRecipient,
             subject: "New Manuscript Submission",
             body: $message,
             headers: $headers

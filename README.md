@@ -23,10 +23,11 @@ composer test
 ## Project structure
 
 - `public/index.php` — bootstrap, middleware, routing
-- `src/Controllers/` — parse requests, call services, return a `Result`
+- `src/Config.php` — every runtime value: paths, API keys, limits, recipients
+- `src/Controllers/` — read the `Request`, call services, return a `Result`
 - `src/Services/` — email verification, mail, submissions, downloads
 - `src/Middleware/` — CORS, API key authentication, rate limiting
-- `src/Http/` — `Result` response data and the `Responder` emitter
+- `src/Http/` — `Request` input, `Result` response data, `Responder` emitter
 - `tests/` — custom test suite
 
 ## Security
@@ -35,9 +36,9 @@ This API is restricted to requests originating from `logophilia.eu`.
 
 - **CORS**: Allowed for `https://logophilia.eu` and `https://www.logophilia.eu`.
 - **API Keys**: All requests must include an `X-Api-key` header with a valid key. Keys live in the gitignored
-  `.env` file, which is read directly as INI (`parse_ini_file()`) on every request — no dotenv package. The
-  website uses `HTTP_X_API_KEY` (changed by hand). The mobile app uses the `API_APP_KEYS` list:
-  comma-separated, newest first — the first entry is the current app key, later entries are stale.
+  `.env` file, which `App\Config::fromEnvironment()` reads as INI (`parse_ini_file()`) once per request — no
+  dotenv package. The website uses `HTTP_X_API_KEY` (changed by hand). The mobile app uses the `API_APP_KEYS`
+  list: comma-separated, newest first — the first entry is the current app key, later entries are stale.
 - **App Key Rotation**: The app always calls `GET /` first. When it authenticates with a stale app key, the
   greeting response carries `"usha": "<current app key>"` (Sanskrit for dawn), and the app switches to it
   before touching other endpoints; stale keys are refused everywhere else. To rotate: generate a key

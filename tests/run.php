@@ -2,16 +2,18 @@
 
 declare(strict_types=1);
 
+use App\Config;
 use App\Controllers\DownloadController;
 use App\Controllers\FreeLootController;
 use App\Controllers\GreetingController;
 use App\Controllers\NewsletterController;
 use App\Controllers\SubmissionController;
+use App\Http\Request;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
 
-require_once __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/support.php';
 
 // Test suite for the Logophilia API. Run with: php tests/run.php
 // Covers the empty manifest, the input guard and download counter, list
@@ -34,9 +36,9 @@ $base = sys_get_temp_dir() . '/logophilia-tests';
 exec('rm -rf ' . escapeshellarg($base));
 mkdir($base . '/downloads', 0777, true);
 mkdir($base . '/outside', 0777, true);
-define('DOWNLOADS', $base . '/downloads/');
-define('UPLOADS', $base . '/uploads/');
-define('RATELIMITS', $base . '/ratelimit/');
+$config = test_config($base);
+$downloads = $config->downloads;
+$ratelimits = $config->ratelimits;
 
 $pass = 0;
 $failures = [];
@@ -77,17 +79,18 @@ function captured(callable $fn): array
 
 // Download and newsletter tests exercise the controllers, because the services
 // now return a Result and never emit headers or bodies themselves.
-$download = function (string $fileName): array {
-    return captured(function () use ($fileName): bool {
+$download = function (string $fileName) use ($config): array {
+    return captured(function () use ($fileName, $config): bool {
         $_GET['fileName'] = $fileName;
-        return DownloadController::processDownload('GET');
+        return DownloadController::processDownload(Request::fromGlobals(), $config);
     });
 };
 
-$newsletter = function (string $email, string $consent): array {
-    return captured(function () use ($email, $consent): bool {
+$newsletter = function (string $email, string $consent) use ($config): array {
+    return captured(function () use ($email, $consent, $config): bool {
+        $_SERVER['REQUEST_METHOD'] = 'POST';
         $_POST = ['email' => $email, 'consent' => $consent];
-        return NewsletterController::processNewsletter('POST');
+        return NewsletterController::processNewsletter(Request::fromGlobals(), $config);
     });
 };
 
@@ -110,7 +113,7 @@ function spawn_workers(int $count, array $args): string
 // ---------- sendFileList: empty manifest ----------
 // Runs first, while the scratch download dir is still empty.
 section('sendFileList empty manifest');
-[$result, $out] = captured(fn() => FreeLootController::processFreeLoot('GET'));
+[$result, $out] = captured(fn() => FreeLootController::processFreeLoot(Request::fromGlobals(), $config));
 $json = json_decode($out, true);
 check('empty manifest is a success with an empty list',
     $result === true
@@ -119,23 +122,23 @@ check('empty manifest is a success with an empty list',
 
 // ---------- sendFile: input guard and download counter ----------
 section('sendFile guard + counter');
-file_put_contents(DOWNLOADS . 'Loot One.epub', 'A');
-file_put_contents(DOWNLOADS . 'Loot One.epub.hash', 'stale');
-touch(DOWNLOADS . 'Loot One.epub.hash', time() - 86400);
-file_put_contents(DOWNLOADS . 'Loot Two.pdf', 'B');
-file_put_contents(DOWNLOADS . 'Loot Two.pdf.hash', 'fresh-correct');
-touch(DOWNLOADS . 'Loot Two.pdf', time() - 10);
-file_put_contents(DOWNLOADS . '.hidden', 'x');
+file_put_contents($downloads . 'Loot One.epub', 'A');
+file_put_contents($downloads . 'Loot One.epub.hash', 'stale');
+touch($downloads . 'Loot One.epub.hash', time() - 86400);
+file_put_contents($downloads . 'Loot Two.pdf', 'B');
+file_put_contents($downloads . 'Loot Two.pdf.hash', 'fresh-correct');
+touch($downloads . 'Loot Two.pdf', time() - 10);
+file_put_contents($downloads . '.hidden', 'x');
 // Counters are per channel: .web.sent (website) and .app.sent (app). A
 // legacy ".sent" sidecar is seeded too: it must stay hidden and uncounted.
-file_put_contents(DOWNLOADS . 'Loot Two.pdf.sent', '7');
-file_put_contents(DOWNLOADS . 'Loot Two.pdf.web.sent', '7');
+file_put_contents($downloads . 'Loot Two.pdf.sent', '7');
+file_put_contents($downloads . 'Loot Two.pdf.web.sent', '7');
 file_put_contents($base . '/outside/secret.txt', 'SECRET');
-symlink($base . '/outside/secret.txt', DOWNLOADS . 'Evil.epub');
+symlink($base . '/outside/secret.txt', $downloads . 'Evil.epub');
 
 [$result, $out] = $download('Loot One.epub');
 check('serves a listed file', $result === true && $out === 'A');
-check('download counter created with 1', file_get_contents(DOWNLOADS . 'Loot One.epub.web.sent') === '1');
+check('download counter created with 1', file_get_contents($downloads . 'Loot One.epub.web.sent') === '1');
 
 [$result, $out] = $download('../outside/secret.txt');
 check('blocks ../ traversal', $result === false && str_contains($out, 'FILE NOT FOUND'));
@@ -156,57 +159,57 @@ check('blocks symlink escaping the download dir', $result === false && str_conta
 
 [$result, $out] = $download('sub/../Loot One.epub');
 check('canonicalizes sub/../ to the same file', $result === true && $out === 'A');
-check('counter only counts successful sends', file_get_contents(DOWNLOADS . 'Loot One.epub.web.sent') === '2');
+check('counter only counts successful sends', file_get_contents($downloads . 'Loot One.epub.web.sent') === '2');
 
 // The app channel counts into its own sidecar: a marked native client is an
 // app sync, and its downloads never touch the website counter.
-$_SERVER['HTTP_X_CLIENT'] = CorsMiddleware::APP_CLIENT_MARKER;
+$_SERVER['HTTP_X_CLIENT'] = Config::APP_CLIENT_MARKER;
 [$result, $out] = $download('Loot One.epub');
 check('marked client counts on the app channel',
-    $result === true && $out === 'A' && file_get_contents(DOWNLOADS . 'Loot One.epub.app.sent') === '1');
+    $result === true && $out === 'A' && file_get_contents($downloads . 'Loot One.epub.app.sent') === '1');
 check('app download leaves the web counter untouched',
-    file_get_contents(DOWNLOADS . 'Loot One.epub.web.sent') === '2');
+    file_get_contents($downloads . 'Loot One.epub.web.sent') === '2');
 unset($_SERVER['HTTP_X_CLIENT']);
 
 // ---------- sendFile counter under concurrency ----------
 section('sendFile counter under concurrency');
-file_put_contents(DOWNLOADS . 'Loot One.epub.web.sent', '41');
+file_put_contents($downloads . 'Loot One.epub.web.sent', '41');
 $raw = spawn_workers(20, ['download', 'Loot One.epub']);
 check('20 concurrent web downloads add exactly 20 (41 -> 61)',
-    substr_count($raw, 'SENT') === 20 && file_get_contents(DOWNLOADS . 'Loot One.epub.web.sent') === '61');
+    substr_count($raw, 'SENT') === 20 && file_get_contents($downloads . 'Loot One.epub.web.sent') === '61');
 
-file_put_contents(DOWNLOADS . 'Loot One.epub.app.sent', '41');
+file_put_contents($downloads . 'Loot One.epub.app.sent', '41');
 $raw = spawn_workers(20, ['download', 'Loot One.epub', 'app']);
 check('20 concurrent app downloads add exactly 20 (41 -> 61)',
-    substr_count($raw, 'SENT') === 20 && file_get_contents(DOWNLOADS . 'Loot One.epub.app.sent') === '61');
+    substr_count($raw, 'SENT') === 20 && file_get_contents($downloads . 'Loot One.epub.app.sent') === '61');
 
 // ---------- sendFileList: filtering and hashing ----------
 section('sendFileList filtering + hashing');
-[$result, $out] = captured(fn() => FreeLootController::processFreeLoot('GET'));
+[$result, $out] = captured(fn() => FreeLootController::processFreeLoot(Request::fromGlobals(), $config));
 $json = json_decode($out, true);
 $sha256ByName = array_column(array: $json['freeloot'] ?? [], column_key: 'sha256', index_key: 'name');
 check('lists only the two loot files', $result === true
     && array_keys($sha256ByName) === ['Loot One.epub', 'Loot Two.pdf']);
 check('reports correct sha256', $sha256ByName['Loot One.epub'] === hash('sha256', 'A'));
-check('stale hash regenerated', file_get_contents(DOWNLOADS . 'Loot One.epub.hash') === hash('sha256', 'A'));
-check('fresh hash left untouched', file_get_contents(DOWNLOADS . 'Loot Two.pdf.hash') === 'fresh-correct');
+check('stale hash regenerated', file_get_contents($downloads . 'Loot One.epub.hash') === hash('sha256', 'A'));
+check('fresh hash left untouched', file_get_contents($downloads . 'Loot Two.pdf.hash') === 'fresh-correct');
 
 // ---------- sendFileList: atomic hash creation under concurrency ----------
 section('sendFileList hash creation under concurrency');
-file_put_contents(DOWNLOADS . 'Loot Three.epub', 'C');
+file_put_contents($downloads . 'Loot Three.epub', 'C');
 $raw = spawn_workers(20, ['list']);
 check('20 concurrent listers produce the correct hash',
-    file_get_contents(DOWNLOADS . 'Loot Three.epub.hash') === hash('sha256', 'C'));
-check('no temp files left behind', glob(DOWNLOADS . '.*.tmp') === []);
+    file_get_contents($downloads . 'Loot Three.epub.hash') === hash('sha256', 'C'));
+check('no temp files left behind', glob($downloads . '.*.tmp') === []);
 
 // ---------- RateLimitMiddleware ----------
 section('RateLimitMiddleware');
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $_SERVER['REQUEST_URI'] = '/contact';
 $_SERVER['REMOTE_ADDR'] = '203.0.113.7';
-$limited = fn(): array => captured(function () {
+$limited = fn(): array => captured(function () use ($config) {
     try {
-        (new RateLimitMiddleware())->handle(testing: true);
+        (new RateLimitMiddleware($config))->handle(Request::fromGlobals(), testing: true);
         return true;
     } catch (Throwable) {
         return false;
@@ -222,7 +225,7 @@ check('allows 4 sequential posts', $ok);
 [$r, $body] = $limited();
 check('blocks the 5th post with 429 JSON', $r === false && str_contains($body, 'TOO MANY REQUESTS'));
 check('counter file holds "start 4"',
-    (bool) preg_match('/^\d+ 4$/', (string) file_get_contents(RATELIMITS . md5(string: '203.0.113.7:/contact'))));
+    (bool) preg_match('/^\d+ 4$/', (string) file_get_contents($ratelimits . md5(string: '203.0.113.7:/contact'))));
 
 $_SERVER['REQUEST_URI'] = '/newsletter';
 [$r] = $limited();
@@ -233,17 +236,17 @@ $_SERVER['REMOTE_ADDR'] = '198.51.100.9';
 check('other ip not limited for same route', $r === true);
 
 $_SERVER['REMOTE_ADDR'] = '203.0.113.7';
-file_put_contents(RATELIMITS . md5(string: '203.0.113.7:/contact'), (time() - 7200) . ' 4');
+file_put_contents($ratelimits . md5(string: '203.0.113.7:/contact'), (time() - 7200) . ' 4');
 [$r] = $limited();
 check('expired window resets the limit', $r === true);
 check('expired counter restarts at 1',
-    (bool) preg_match('/^\d+ 1$/', (string) file_get_contents(RATELIMITS . md5(string: '203.0.113.7:/contact'))));
+    (bool) preg_match('/^\d+ 1$/', (string) file_get_contents($ratelimits . md5(string: '203.0.113.7:/contact'))));
 
 $_SERVER['REQUEST_METHOD'] = 'GET';
 $_SERVER['REQUEST_URI'] = '/download';
 $_SERVER['REMOTE_ADDR'] = '198.51.100.77';
-captured(fn() => (new RateLimitMiddleware())->handle(testing: true));
-check('GET requests are not counted', !is_file(RATELIMITS . md5(string: '198.51.100.77:/download')));
+captured(fn() => (new RateLimitMiddleware($config))->handle(Request::fromGlobals(), testing: true));
+check('GET requests are not counted', !is_file($ratelimits . md5(string: '198.51.100.77:/download')));
 
 $raw = spawn_workers(20, ['limit', '/contact', '198.51.100.50']);
 check('20 concurrent posts: exactly 4 admitted',
@@ -260,23 +263,26 @@ check('clean email proceeds to domain check', $result === false && str_contains(
 // PHP turns "email[]=x" into an array. The controllers must coerce that to an
 // empty string instead of passing it to a string parameter (TypeError / 500).
 section('array request values');
-[$result, $out] = captured(function (): bool {
+[$result, $out] = captured(function () use ($config): bool {
+    $_SERVER['REQUEST_METHOD'] = 'POST';
     $_POST = ['email' => ['x'], 'consent' => ['y']];
-    return NewsletterController::processNewsletter('POST');
+    return NewsletterController::processNewsletter(Request::fromGlobals(), $config);
 });
 check('array email is rejected as invalid, not a fatal',
     $result === false && str_contains($out, 'A VALID EMAIL ADDRESS IS REQUIRED'));
 
-[$result, $out] = captured(function (): bool {
+[$result, $out] = captured(function () use ($config): bool {
+    $_SERVER['REQUEST_METHOD'] = 'GET';
     $_GET = ['fileName' => ['x']];
-    return DownloadController::processDownload('GET');
+    return DownloadController::processDownload(Request::fromGlobals(), $config);
 });
 check('array fileName is rejected as not found, not a fatal',
     $result === false && str_contains($out, 'FILE NOT FOUND'));
 
-[$result, $out] = captured(function (): bool {
+[$result, $out] = captured(function () use ($config): bool {
+    $_SERVER['REQUEST_METHOD'] = 'POST';
     $_FILES = ['manuscript' => ['error' => [0], 'size' => [1], 'tmp_name' => ['/tmp'], 'name' => ['a.txt']]];
-    return SubmissionController::processSubmission('POST');
+    return SubmissionController::processSubmission(Request::fromGlobals(), $config);
 });
 check('nested file upload is rejected as malformed',
     $result === false && str_contains($out, 'MALFORMED FILE UPLOAD'));
@@ -286,122 +292,120 @@ $_FILES = [];
 
 // ---------- AuthMiddleware: expected key vs provided header slot ----------
 section('AuthMiddleware');
-$_ENV['HTTP_X_API_KEY'] = 'valid-test-key';
-$auth = fn(): array => captured(function () {
+$auth = fn(Config $cfg): array => captured(function () use ($cfg) {
     try {
-        (new AuthMiddleware())->handle(testing: true);
+        (new AuthMiddleware($cfg))->handle(Request::fromGlobals(), testing: true);
         return true;
     } catch (Throwable) {
         return false;
     }
 });
 
+$keyed = test_config_with_keys($config, 'valid-test-key');
 $_SERVER['HTTP_X_API_KEY'] = 'valid-test-key';
-[$result, $out] = $auth();
+[$result, $out] = $auth($keyed);
 check('correct key authenticates', $result === true && $out === '');
 
 $_SERVER['HTTP_X_API_KEY'] = 'wrong-test-key';
-[$result, $out] = $auth();
+[$result, $out] = $auth($keyed);
 check('wrong key gets 403', $result === false && str_contains($out, 'INVALID API KEY'));
 
 unset($_SERVER['HTTP_X_API_KEY']);
-[$result, $out] = $auth();
+[$result, $out] = $auth($keyed);
 check('missing key gets 401', $result === false && str_contains($out, 'API KEY IS MISSING'));
 
 $_SERVER['HTTP_X_API_KEY'] = '';
-[$result, $out] = $auth();
+[$result, $out] = $auth($keyed);
 check('empty key gets 401', $result === false && str_contains($out, 'API KEY IS MISSING'));
 
-// A missing or empty expected key (broken .env) must fail closed, never match.
-unset($_ENV['HTTP_X_API_KEY']);
+// A missing or empty website key (broken .env) must fail closed, never match.
+$unkeyed = test_config_with_keys($config, '');
 $_SERVER['HTTP_X_API_KEY'] = 'wrong-test-key';
-[$result, $out] = $auth();
-check('missing expected key gets 403', $result === false && str_contains($out, 'INVALID API KEY'));
+[$result, $out] = $auth($unkeyed);
+check('missing website key gets 403', $result === false && str_contains($out, 'INVALID API KEY'));
 
 $_SERVER['HTTP_X_API_KEY'] = '';
-[$result, $out] = $auth();
-check('empty key fails closed without expected key', $result === false && str_contains($out, 'API KEY IS MISSING'));
-
-$_ENV['HTTP_X_API_KEY'] = '';
-$_SERVER['HTTP_X_API_KEY'] = 'wrong-test-key';
-[$result, $out] = $auth();
-check('empty expected key never matches', $result === false && str_contains($out, 'INVALID API KEY'));
+[$result, $out] = $auth($unkeyed);
+check('empty request key fails closed without website key',
+    $result === false && str_contains($out, 'API KEY IS MISSING'));
 
 // ---------- API key rotation: appKeys parsing, stale-key auth, greeting usha ----------
 section('API key rotation');
-$greet = fn(string $method): array => captured(fn() => GreetingController::processGreeting(method: $method));
+$greet = fn(Config $cfg, string $method): array => captured(function () use ($cfg, $method) {
+    $_SERVER['REQUEST_METHOD'] = $method;
+    return GreetingController::processGreeting(Request::fromGlobals(), $cfg);
+});
 
-$_ENV['HTTP_X_API_KEY'] = 'site-key';
-$_ENV['API_APP_KEYS'] = ' app-current , , app-stale1 ,app-stale2 ';
+$rotating = test_config_with_keys($config, 'site-key', ' app-current , , app-stale1 ,app-stale2 ');
 check('appKeys parses, trims and drops empty entries',
-    AuthMiddleware::appKeys() === ['app-current', 'app-stale1', 'app-stale2']);
-check('stale keys are the tail of the list', AuthMiddleware::staleKeys() === ['app-stale1', 'app-stale2']);
+    $rotating->appKeys === ['app-current', 'app-stale1', 'app-stale2']);
+check('stale keys are the tail of the list', $rotating->staleAppKeys() === ['app-stale1', 'app-stale2']);
 
 $_SERVER['REQUEST_URI'] = '/';
 $_SERVER['HTTP_X_API_KEY'] = 'app-current';
-[$r] = $auth();
+[$r] = $auth($rotating);
 check('current app key authenticates', $r === true);
 $_SERVER['HTTP_X_API_KEY'] = 'site-key';
-[$r] = $auth();
+[$r] = $auth($rotating);
 check('website key authenticates', $r === true);
 $_SERVER['HTTP_X_API_KEY'] = 'app-stale1';
-[$r, $out] = $auth();
+[$r, $out] = $auth($rotating);
 check('stale app key authenticates on the greeting route', $r === true && $out === '');
 
 $_SERVER['REQUEST_URI'] = '/?x=1';
-[$r] = $auth();
+[$r] = $auth($rotating);
 check('stale app key authenticates on greeting with a query string', $r === true);
 $_SERVER['REQUEST_URI'] = '/download';
-[$r, $out] = $auth();
+[$r, $out] = $auth($rotating);
 check('stale app key refused on other routes', $r === false && str_contains($out, 'INVALID API KEY'));
 
 $_SERVER['REQUEST_URI'] = '/';
 $_SERVER['HTTP_X_API_KEY'] = 'app-stale3';
-[$r, $out] = $auth();
+[$r, $out] = $auth($rotating);
 check('unknown key gets 403 on the greeting route too', $r === false && str_contains($out, 'INVALID API KEY'));
 
 // A missing or empty API_APP_KEYS revokes app keys entirely, fail closed.
-$_ENV['API_APP_KEYS'] = '';
+$noApps = test_config_with_keys($config, 'site-key', '');
 $_SERVER['HTTP_X_API_KEY'] = 'app-stale1';
-[$r, $out] = $auth();
+[$r, $out] = $auth($noApps);
 check('empty API_APP_KEYS revokes stale keys', $r === false && str_contains($out, 'INVALID API KEY'));
 $_SERVER['HTTP_X_API_KEY'] = 'app-current';
-[$r] = $auth();
+[$r] = $auth($noApps);
 check('empty API_APP_KEYS revokes the current app key too', $r === false);
 $_SERVER['HTTP_X_API_KEY'] = 'site-key';
-[$r] = $auth();
+[$r] = $auth($noApps);
 check('website key survives an empty app key list', $r === true);
 
 // ---------- greeting usha: only stale app key holders learn the current key ----------
-$_ENV['API_APP_KEYS'] = 'app-current,app-stale1,app-stale2';
+$fullKeys = test_config_with_keys($config, 'site-key', 'app-current,app-stale1,app-stale2');
 
 $_SERVER['HTTP_X_API_KEY'] = 'app-stale1';
-[, $out] = $greet('GET');
+[, $out] = $greet($fullKeys, 'GET');
 $json = json_decode($out, true);
 check('stale key greeting carries usha = current key', ($json['usha'] ?? null) === 'app-current');
 check('stale key greeting keeps the regular fields',
     ($json['message'] ?? '') === 'Welcome to Logophilia API.' && ($json['status'] ?? '') === 'success');
 
 $_SERVER['HTTP_X_API_KEY'] = 'app-current';
-[, $out] = $greet('GET');
+[, $out] = $greet($fullKeys, 'GET');
 check('current key greeting reveals nothing', !array_key_exists('usha', (array)json_decode($out, true)));
 $_SERVER['HTTP_X_API_KEY'] = 'site-key';
-[, $out] = $greet('GET');
+[, $out] = $greet($fullKeys, 'GET');
 check('website key greeting reveals nothing', !array_key_exists('usha', (array)json_decode($out, true)));
 unset($_SERVER['HTTP_X_API_KEY']);
-[, $out] = $greet('GET');
+[, $out] = $greet($fullKeys, 'GET');
 check('missing key greeting reveals nothing', !array_key_exists('usha', (array)json_decode($out, true)));
 $_SERVER['HTTP_X_API_KEY'] = 'app-stale1';
-[, $out] = $greet('POST');
+[, $out] = $greet($fullKeys, 'POST');
 check('non-GET greeting reveals nothing', !array_key_exists('usha', (array)json_decode($out, true)));
 
-unset($_SERVER['HTTP_X_API_KEY'], $_ENV['API_APP_KEYS']);
+unset($_SERVER['HTTP_X_API_KEY'], $_SERVER['REQUEST_URI']);
 
 // ---------- CorsMiddleware: browser checks and the native-client marker ----------
 section('CorsMiddleware');
-$cors = fn(): array => captured(function () {
+$cors = fn(): array => captured(function () use ($config) {
     try {
-        (new CorsMiddleware())->handle(testing: true);
+        (new CorsMiddleware($config))->handle(Request::fromGlobals(), testing: true);
         return true;
     } catch (Throwable) {
         return false;
@@ -412,7 +416,7 @@ unset($_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_REFERER']);
 $_SERVER['REQUEST_METHOD'] = 'GET';
 
 // The native client identifies itself honestly; no Origin or Referer needed.
-$_SERVER['HTTP_X_CLIENT'] = CorsMiddleware::APP_CLIENT_MARKER;
+$_SERVER['HTTP_X_CLIENT'] = Config::APP_CLIENT_MARKER;
 [$result, $out] = $cors();
 check('marked native client passes without Origin or Referer', $result === true && $out === '');
 
@@ -423,13 +427,13 @@ check('marked native client with hostile origin passes', $result === true && $ou
 unset($_SERVER['HTTP_ORIGIN']);
 
 // The marker is matched exactly; a near miss stays subject to the Referer check.
-$_SERVER['HTTP_X_CLIENT'] = CorsMiddleware::APP_CLIENT_MARKER . '-x';
+$_SERVER['HTTP_X_CLIENT'] = Config::APP_CLIENT_MARKER . '-x';
 [$result, $out] = $cors();
 check('unrecognized marker value gets 403', $result === false && str_contains($out, 'INVALID REFERRER'));
 
 // A stray preflight from the marked client is answered with an empty body.
 // CLI cannot read back the status code, so 204 is asserted as "no JSON body".
-$_SERVER['HTTP_X_CLIENT'] = CorsMiddleware::APP_CLIENT_MARKER;
+$_SERVER['HTTP_X_CLIENT'] = Config::APP_CLIENT_MARKER;
 $_SERVER['REQUEST_METHOD'] = 'OPTIONS';
 [$result, $out] = $cors();
 check('marked client preflight exits with no body', $result === false && $out === '');

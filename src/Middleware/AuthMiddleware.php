@@ -4,54 +4,29 @@ declare(strict_types=1);
 
 namespace App\Middleware;
 
+use App\Config;
+use App\Http\Request;
 use App\Http\Responder;
 use App\Http\Result;
 
 class AuthMiddleware
 {
-    private array $validKeys {
-        get => $this->validKeys = self::currentKeys();
-    }
-
-    // The app access keys from .env, comma-separated and newest first: the
-    // first entry is the current key, the rest are stale keys. Shared with the
-    // greeting endpoint, which hands a stale holder the current key under
-    // "usha" (Sanskrit: dawn) so the app can rotate without a release.
-    public static function appKeys(): array
+    public function __construct(private readonly Config $config)
     {
-        $parts = array_map(callback: trim(...), array: explode(separator: ',', string: $_ENV["API_APP_KEYS"] ?? ''));
-        return array_values(array_filter($parts, static fn(string $key): bool => $key !== ''));
-    }
-
-    // The stale tail of appKeys(): every entry except the newest.
-    public static function staleKeys(): array
-    {
-        return array_slice(array: self::appKeys(), offset: 1);
-    }
-
-    // Keys accepted on every route: the website key (changed by hand, it never
-    // rotates through the API) and the current app key. Empty entries are
-    // dropped, so a missing or empty .env entry stays fail-closed.
-    private static function currentKeys(): array
-    {
-        $keys = [
-            (string)($_ENV["HTTP_X_API_KEY"] ?? ''),
-            self::appKeys()[0] ?? '',
-        ];
-        return array_values(array_filter($keys, static fn(string $key): bool => $key !== ''));
     }
 
     /**
      * Handle the authentication request
+     * @param Request $request
      * @param bool $testing
      * @return void
      * @throws \Exception
      */
-    public function handle(bool $testing = false): void
+    public function handle(Request $request, bool $testing = false): void
     {
-        $apiKey = $_SERVER['HTTP_X_API_KEY'] ?? null;
+        $apiKey = $request->header('X-Api-key');
         // Empty string counts as missing: it must never match an unset or empty expected key.
-        if ($apiKey === null || $apiKey === '') {
+        if ($apiKey === '') {
             Responder::terminate(Result::json([
                 'status' => 'error',
                 'message' => strtoupper(string: 'Unauthorized: API Key is missing.')
@@ -61,16 +36,31 @@ class AuthMiddleware
         // only on the greeting route, where the app picks up the current key
         // ("usha") and rotates itself; the app greets before it starts working
         // by design, and when an endpoint fails it waits and restarts with a
-        // greeting, so a refused stale key self-heals there. The route is
-        // derived exactly as in public/index.php.
-        $route = explode(separator: '?', string: $_SERVER['REQUEST_URI'] ?? '')[0];
-        $staleAppKey = in_array($apiKey, self::staleKeys(), true) && $route === '/';
+        // greeting, so a refused stale key self-heals there.
+        $staleAppKey = in_array($apiKey, $this->config->staleAppKeys(), true)
+            && $request->route() === '/';
         // Strict comparison: the expected key from .env must match exactly, or fail closed.
-        if (!in_array($apiKey, $this->validKeys, true) && !$staleAppKey) {
+        if (!in_array($apiKey, $this->currentKeys(), true) && !$staleAppKey) {
             Responder::terminate(Result::json([
                 'status' => 'error',
                 'message' => strtoupper(string: 'Forbidden: Invalid API Key.')
             ], 403), $testing);
         }
+    }
+
+    /**
+     * Keys accepted on every route: the website key (changed by hand, it never
+     * rotates through the API) and the current app key. Empty entries are
+     * dropped, so a missing or empty .env entry stays fail-closed.
+     *
+     * @return list<string>
+     */
+    private function currentKeys(): array
+    {
+        $keys = [
+            $this->config->websiteKey,
+            $this->config->appKeys[0] ?? '',
+        ];
+        return array_values(array_filter($keys, static fn(string $key): bool => $key !== ''));
     }
 }

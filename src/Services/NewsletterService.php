@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Config;
 use App\Http\Result;
 
 final class NewsletterService
 {
-    public static function process(string $email, string $consent, string $ip): Result
+    public static function process(string $email, string $consent, string $ip, Config $config): Result
     {
         $error = EmailVerifier::verify($email);
         if ($error !== null) return Result::json([
@@ -17,7 +18,7 @@ final class NewsletterService
         ], 422);
 
         $headers = [
-            'From: noreply@logophilia.eu',
+            'From: ' . $config->mailFrom,
             "Cc: $email",
             'Content-Type: text/plain; charset=UTF-8',
             'X-Mailer: Logophilia-Newsletter/1.0',
@@ -27,7 +28,7 @@ final class NewsletterService
         $body .= "IP: $ip\n";
         $body .= "Time: " . date(format: 'Y-m-d H:i:s T') . "\n";
         if (!Mailer::send(
-            to: "newsletter@logophilia.eu",
+            to: $config->newsletterRecipient,
             subject: "[Logophilia Newsletter New Subscriber]",
             body: $body,
             headers: $headers

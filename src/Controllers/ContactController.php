@@ -4,18 +4,20 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Config;
+use App\Http\Request;
 use App\Http\Responder;
 use App\Http\Result;
 use App\Services\ContactService;
 
 final class ContactController extends Controller
 {
-    public static function processContact(string $method): bool
+    public static function processContact(Request $request, Config $config): bool
     {
-        if (!self::checkMethod(actualMethod: $method, permittedMethod: 'POST')) return false;
-        $email = self::postString('email');
-        $message = self::postString('message');
-        $consent = self::postString('consent');
+        if (!self::checkMethod(actualMethod: $request->method, permittedMethod: 'POST')) return false;
+        $email = $request->post('email');
+        $message = $request->post('message');
+        $consent = $request->post('consent');
         $errors = [];
         if (!$email)
             $errors[] = 'A valid email address is required.';
@@ -31,7 +33,8 @@ final class ContactController extends Controller
             email: $email,
             message: $message,
             consent: $consent,
-            ip: $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',
+            ip: $request->ip,
+            config: $config,
         ));
     }
 }

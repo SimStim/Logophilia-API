@@ -4,15 +4,16 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Config;
+use App\Http\Request;
 use App\Http\Responder;
 use App\Http\Result;
-use App\Middleware\AuthMiddleware;
 
 final class GreetingController extends Controller
 {
-    public static function processGreeting(string $method): bool
+    public static function processGreeting(Request $request, Config $config): bool
     {
-        if ($method === 'GET') {
+        if ($request->method === 'GET') {
             $payload = [
                 'message' => 'Welcome to Logophilia API.',
                 'status' => 'success'
@@ -22,8 +23,8 @@ final class GreetingController extends Controller
             // current app key under "usha" (Sanskrit: dawn) and the app
             // switches keys going forward. Holders of the current app key, of
             // the website key, or of no key at all learn nothing.
-            if (in_array($_SERVER['HTTP_X_API_KEY'] ?? '', AuthMiddleware::staleKeys(), true)) {
-                $payload['usha'] = AuthMiddleware::appKeys()[0];
+            if (in_array($request->header('X-Api-key'), $config->staleAppKeys(), true)) {
+                $payload['usha'] = $config->appKeys[0];
             }
             return Responder::send(Result::json($payload));
         }

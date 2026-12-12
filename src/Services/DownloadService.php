@@ -19,9 +19,9 @@ final class DownloadService
     private const string WEB_SENT_EXTENSION = '.web' . self::SENT_EXTENSION;
     private const string APP_SENT_EXTENSION = '.app' . self::SENT_EXTENSION;
 
-    public static function listFiles(): Result
+    public static function listFiles(string $downloads): Result
     {
-        $filePath = DOWNLOADS;
+        $filePath = $downloads;
         $files = scandir($filePath);
         $fileList = array_diff($files, ['.', '..'])
                 |> (fn($x) => array_filter(
@@ -52,7 +52,7 @@ final class DownloadService
                 $hash = hash_file(algo: self::HASH_ALGORITHM, filename: $file);
                 // Write a dot-prefixed temp file and rename it atomically, so
                 // concurrent list requests never read an empty or partial hash.
-                $tempFile = DOWNLOADS . '.' . $fileName . self::HASH_EXTENSION . '.tmp';
+                $tempFile = $downloads . '.' . $fileName . self::HASH_EXTENSION . '.tmp';
                 if (file_put_contents($tempFile, $hash, flags: LOCK_EX) !== false)
                     @rename($tempFile, $hashFile);
             }
@@ -70,16 +70,16 @@ final class DownloadService
         ]);
     }
 
-    public static function sendFile(string $fileName, bool $isApp): Result
+    public static function sendFile(string $fileName, bool $isApp, string $downloads): Result
     {
         $fileName = basename($fileName);
-        $filePath = DOWNLOADS . $fileName;
+        $filePath = $downloads . $fileName;
         $isAllowed = $fileName !== ''
             && !str_starts_with(haystack: $fileName, needle: '.')
             && !str_ends_with(haystack: $fileName, needle: self::HASH_EXTENSION)
             && !str_ends_with(haystack: $fileName, needle: self::SENT_EXTENSION)
             && file_exists($filePath)
-            && str_starts_with(haystack: (string)realpath(path: $filePath), needle: DOWNLOADS);
+            && str_starts_with(haystack: (string)realpath(path: $filePath), needle: $downloads);
         if ($isAllowed) {
             // Per-channel sent counter beside the file (mirrors the .hash
             // convention): a marked native client syncs via the app channel,

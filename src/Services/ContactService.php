@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Config;
 use App\Http\Result;
 
 final class ContactService
 {
-    public static function process(string $email, string $message, string $consent, string $ip): Result
+    public static function process(string $email, string $message, string $consent, string $ip, Config $config): Result
     {
         $error = EmailVerifier::verify($email);
         if ($error !== null) return Result::json([
@@ -17,7 +18,7 @@ final class ContactService
         ], 422);
 
         $headers = [
-            'From: noreply@logophilia.eu',
+            'From: ' . $config->mailFrom,
             'Reply-To: ' . $email,
             "Cc: $email",
             'Content-Type: text/plain; charset=UTF-8',
@@ -32,7 +33,7 @@ final class ContactService
         $body .= "IP: $ip\n";
         $body .= "Time: " . date(format: 'Y-m-d H:i:s T') . "\n";
         if (!Mailer::send(
-            to: "contact@logophilia.eu",
+            to: $config->contactRecipient,
             subject: "[Logophilia Contact]",
             body: $body,
             headers: $headers

@@ -4,29 +4,32 @@ declare(strict_types=1);
 
 namespace App\Middleware;
 
+use App\Config;
+use App\Http\Request;
 use App\Http\Responder;
 use App\Http\Result;
 
 class RateLimitMiddleware
 {
-    private const int WINDOW_SECONDS = 3600;
-    private const int MAX_REQUESTS = 4;
+    public function __construct(private readonly Config $config)
+    {
+    }
 
     /**
      * Limit POST requests per client IP and route (fixed window, file based).
+     * @param Request $request
      * @param bool $testing
      * @return void
      * @throws \Exception
      */
-    public function handle(bool $testing = false): void
+    public function handle(Request $request, bool $testing = false): void
     {
-        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') return;
-        $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-        if ($ip === '') return;
-        $route = explode(separator: '?', string: $_SERVER['REQUEST_URI'] ?? '')[0];
-        if (!is_dir(RATELIMITS))
-            mkdir(RATELIMITS, 0755, true);
-        $counterFile = RATELIMITS . md5(string: $ip . ':' . $route);
+        if ($request->method !== 'POST') return;
+        $ip = $request->ip;
+        $route = $request->route();
+        if (!is_dir($this->config->ratelimits))
+            mkdir($this->config->ratelimits, 0755, true);
+        $counterFile = $this->config->ratelimits . md5(string: $ip . ':' . $route);
         $now = time();
         // Fail open: an unwritable directory must never take the API down.
         if (($handle = fopen(filename: $counterFile, mode: 'c+')) === false) return;
@@ -34,12 +37,12 @@ class RateLimitMiddleware
         $parts = sscanf(trim((string)stream_get_contents(stream: $handle)), '%d %d') ?: [];
         $windowStart = $parts[0] ?? 0;
         $count = $parts[1] ?? 0;
-        if ($now - $windowStart >= self::WINDOW_SECONDS) {
+        if ($now - $windowStart >= $this->config->rateLimitWindow) {
             $windowStart = $now;
             $count = 0;
         }
-        if ($count >= self::MAX_REQUESTS) {
-            header(header: 'Retry-After: ' . ($windowStart + self::WINDOW_SECONDS - $now));
+        if ($count >= $this->config->rateLimitMax) {
+            header(header: 'Retry-After: ' . ($windowStart + $this->config->rateLimitWindow - $now));
             flock(stream: $handle, operation: LOCK_UN);
             fclose($handle);
             Responder::terminate(Result::json([

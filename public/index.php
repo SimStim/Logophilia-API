@@ -14,41 +14,19 @@ if (PHP_VERSION_ID < 80500) {
 // Composer PSR-4 autoloading for App\ classes under src/.
 require_once __DIR__ . "/../vendor/autoload.php";
 
+use App\Config;
 use App\Controllers\ContactController;
 use App\Controllers\DownloadController;
 use App\Controllers\FreeLootController;
 use App\Controllers\GreetingController;
 use App\Controllers\NewsletterController;
 use App\Controllers\SubmissionController;
+use App\Http\Request;
 use App\Http\Responder;
 use App\Http\Result;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
-
-// Fail closed if the storage roots are missing: realpath() returns false, and
-// appending "/" would silently turn the root into "/".
-$downloads = realpath(path: __DIR__ . "/../downloads/");
-$uploads = realpath(path: __DIR__ . "/../uploads/");
-if ($downloads === false || !is_dir($downloads) || $uploads === false || !is_dir($uploads)) {
-    Responder::terminate(Result::json([
-        'status' => 'error',
-        'message' => strtoupper(string: 'Required storage directories are missing.'),
-    ], 500));
-}
-define(constant_name: "DOWNLOADS", value: $downloads . "/");
-define(constant_name: "UPLOADS", value: $uploads . "/");
-const RATELIMITS = __DIR__ . "/../ratelimits/";
-
-// The secrets are read directly from .env (INI format, no packages).
-// They go into $_ENV only, never into $_SERVER, so they can never collide with
-// the HTTP_X_API_KEY header slot that AuthMiddleware reads the provided key from.
-$env = parse_ini_file(filename: __DIR__ . "/../.env") ?: [];
-foreach (["HTTP_X_API_KEY", "API_APP_KEYS"] as $secret) {
-    if (!empty($env[$secret])) {
-        $_ENV[$secret] = $env[$secret];
-    }
-}
 
 // Log unexpected failures and return JSON instead of a PHP error page.
 set_exception_handler(function (Throwable $e): void {
@@ -70,27 +48,35 @@ set_exception_handler(function (Throwable $e): void {
     }
 });
 
-new CorsMiddleware()->handle();
-new AuthMiddleware()->handle();
-new RateLimitMiddleware()->handle();
+// One object for every runtime value: paths, API keys, limits and recipients.
+try {
+    $config = Config::fromEnvironment(root: __DIR__ . "/..");
+} catch (RuntimeException $e) {
+    Responder::terminate(Result::json([
+        'status' => 'error',
+        'message' => strtoupper(string: $e->getMessage()),
+    ], 500));
+}
 
-$method = $_SERVER['REQUEST_METHOD'];
-$requestUri = $_SERVER['REQUEST_URI'];
-$route = explode(separator: '?', string: $requestUri)[0];
+$request = Request::fromGlobals();
 
-switch ($route) {
+new CorsMiddleware($config)->handle($request);
+new AuthMiddleware($config)->handle($request);
+new RateLimitMiddleware($config)->handle($request);
+
+switch ($request->route()) {
     case "/":
-        return GreetingController::processGreeting($method);
+        return GreetingController::processGreeting($request, $config);
     case "/freeloot":
-        return FreeLootController::processFreeLoot($method);
+        return FreeLootController::processFreeLoot($request, $config);
     case "/download":
-        return DownloadController::processDownload($method);
+        return DownloadController::processDownload($request, $config);
     case "/contact":
-        return ContactController::processContact($method);
+        return ContactController::processContact($request, $config);
     case "/newsletter":
-        return NewsletterController::processNewsletter($method);
+        return NewsletterController::processNewsletter($request, $config);
     case "/submission":
-        return SubmissionController::processSubmission($method);
+        return SubmissionController::processSubmission($request, $config);
     default:
         return Responder::send(Result::json([
             'message' => strtoupper(string: 'Route not defined.'),

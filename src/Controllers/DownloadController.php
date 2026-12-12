@@ -4,18 +4,20 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Config;
+use App\Http\Request;
 use App\Http\Responder;
-use App\Middleware\CorsMiddleware;
 use App\Services\DownloadService;
 
 final class DownloadController extends Controller
 {
-    public static function processDownload(string $method): bool
+    public static function processDownload(Request $request, Config $config): bool
     {
-        if (!self::checkMethod(actualMethod: $method, permittedMethod: 'GET')) return false;
+        if (!self::checkMethod(actualMethod: $request->method, permittedMethod: 'GET')) return false;
         return Responder::send(DownloadService::sendFile(
-            fileName: self::queryString('fileName'),
-            isApp: CorsMiddleware::isMarkedClient(),
+            fileName: $request->query('fileName'),
+            isApp: $request->isMarkedClient($config->allowedClients),
+            downloads: $config->downloads,
         ));
     }
 }
