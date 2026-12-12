@@ -1,6 +1,8 @@
-# Runs the API test suite on every push. tests/run.php emits GitHub Actions
-# workflow commands (::group::, ::error::, ::notice::) and exits with the
-# number of failed tests, so any non-zero exit fails this job automatically.
+# Runs the API test suite on every push. PHPUnit covers the unit and HTTP
+# layers; tests/run.php emits GitHub Actions workflow commands (::group::,
+# ::error::, ::notice::) and exits with the number of failed tests. Any
+# non-zero exit fails this job automatically, and composer audit fails it on a
+# known vulnerability in a dependency.
 name: Basic API tests
 
 # Run titles default to the commit message; pin it to something stable.
@@ -22,6 +24,9 @@ jobs:
 
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Audit dependencies
+        run: composer audit --no-interaction
 
       - name: Run test suite
         run: composer test

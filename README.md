@@ -17,10 +17,10 @@ autoloading.
 
 ```sh
 composer install
-composer test        # PHPUnit unit tests + the process-level suite
-composer test:unit   # PHPUnit only (tests/Unit/)
-composer test:process # the original harness (tests/run.php)
-composer coverage    # PHPUnit with an Xdebug line-coverage report
+composer test           # PHPUnit + the process-level suite
+composer test:phpunit   # PHPUnit only (tests/Unit + tests/Integration)
+composer test:process   # the original harness (tests/run.php)
+composer coverage       # PHPUnit with an Xdebug line-coverage report
 ```
 
 Coverage needs Xdebug in `coverage` mode; the `coverage` script sets
@@ -36,7 +36,8 @@ Coverage needs Xdebug in `coverage` mode; the `coverage` script sets
 - `src/Middleware/` — CORS, API key authentication, rate limiting
 - `src/Http/` — `Request` input, `Result` response data, `Responder` emitter
 - `tests/Unit/` — PHPUnit tests with mail/DNS seams
-- `tests/run.php` — process-level suite (concurrency, rate limiting, headers)
+- `tests/Integration/` — HTTP smoke test against the real bootstrap
+- `tests/run.php` — process-level suite (concurrency, rate limiting, DNS)
 
 ## Security
 

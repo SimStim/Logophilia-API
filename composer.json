@@ -18,10 +18,10 @@
     },
     "scripts": {
         "test": [
-            "@test:unit",
+            "@test:phpunit",
             "@test:process"
         ],
-        "test:unit": "phpunit",
+        "test:phpunit": "phpunit",
         "test:process": "php tests/run.php",
         "coverage": "XDEBUG_MODE=coverage phpunit --coverage-text"
     },
