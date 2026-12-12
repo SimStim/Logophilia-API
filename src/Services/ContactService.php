@@ -9,9 +9,18 @@ use App\Http\Result;
 
 final class ContactService
 {
-    public static function process(string $email, string $message, string $consent, string $ip, Config $config): Result
-    {
-        $error = EmailVerifier::verify($email);
+    public static function process(
+        string $email,
+        string $message,
+        string $consent,
+        string $ip,
+        Config $config,
+        ?EmailVerifier $verifier = null,
+        ?Mailer $mailer = null,
+    ): Result {
+        $verifier ??= new EmailVerifier();
+        $mailer ??= new Mailer();
+        $error = $verifier->verify($email);
         if ($error !== null) return Result::json([
             'message' => strtoupper(string: $error),
             'status' => 'error'
@@ -32,7 +41,7 @@ final class ContactService
         $body .= "Consent: $consent\n";
         $body .= "IP: $ip\n";
         $body .= "Time: " . date(format: 'Y-m-d H:i:s T') . "\n";
-        if (!Mailer::send(
+        if (!$mailer->send(
             to: $config->contactRecipient,
             subject: "[Logophilia Contact]",
             body: $body,

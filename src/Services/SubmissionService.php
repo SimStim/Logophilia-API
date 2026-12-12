@@ -9,8 +9,9 @@ use App\Http\Result;
 
 final class SubmissionService
 {
-    public static function process(array $files, Config $config): Result
+    public static function process(array $files, Config $config, ?Mailer $mailer = null): Result
     {
+        $mailer ??= new Mailer();
         if (empty($files) || count($files) !== 1) {
             return Result::json([
                 'message' => strtoupper(string: 'Exactly one file expected.'),
@@ -81,7 +82,7 @@ final class SubmissionService
             'From: ' . $config->submissionFrom,
             'X-Mailer: PHP/' . phpversion(),
         ];
-        if (!Mailer::send(
+        if (!$mailer->send(
             to: $config->submissionRecipient,
             subject: "New Manuscript Submission",
             body: $message,

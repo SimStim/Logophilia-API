@@ -1,5 +1,7 @@
 .env
 vendor/
+.phpunit.cache/
+/build/
 /ratelimits/*
 !/ratelimits/.pleaseincludethisfolderintherepogitpleaseplease
 /downloads/*

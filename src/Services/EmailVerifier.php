@@ -8,10 +8,27 @@ final class EmailVerifier
 {
     private const int SMTP_TIMEOUT = 5;
 
+    /** @var \Closure(string): ?string */
+    private readonly \Closure $check;
+
+    /**
+     * @param null|\Closure(string): ?string $check
+     *        Test seam: replaces DNS/SMTP verification when supplied.
+     */
+    public function __construct(?\Closure $check = null)
+    {
+        $this->check = $check ?? static fn(string $email): ?string => self::verifyAddress($email);
+    }
+
     /**
      * Returns an error message when the address cannot be used, or null when it can.
      */
-    public static function verify(string $email): ?string
+    public function verify(string $email): ?string
+    {
+        return ($this->check)($email);
+    }
+
+    private static function verifyAddress(string $email): ?string
     {
         if (strpbrk(string: $email, characters: "\r\n") !== false) {
             return 'The email address contains invalid characters.';

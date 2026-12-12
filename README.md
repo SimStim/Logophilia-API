@@ -17,8 +17,15 @@ autoloading.
 
 ```sh
 composer install
-composer test
+composer test        # PHPUnit unit tests + the process-level suite
+composer test:unit   # PHPUnit only (tests/Unit/)
+composer test:process # the original harness (tests/run.php)
+composer coverage    # PHPUnit with an Xdebug line-coverage report
 ```
+
+Coverage needs Xdebug in `coverage` mode; the `coverage` script sets
+`XDEBUG_MODE=coverage` for that invocation. PhpStorm uses the same data via
+*Run → … with Coverage*.
 
 ## Project structure
 
@@ -28,7 +35,8 @@ composer test
 - `src/Services/` — email verification, mail, submissions, downloads
 - `src/Middleware/` — CORS, API key authentication, rate limiting
 - `src/Http/` — `Request` input, `Result` response data, `Responder` emitter
-- `tests/` — custom test suite
+- `tests/Unit/` — PHPUnit tests with mail/DNS seams
+- `tests/run.php` — process-level suite (concurrency, rate limiting, headers)
 
 ## Security
 
