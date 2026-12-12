@@ -2,13 +2,14 @@
 
 declare(strict_types=1);
 
-use App\Controllers\APIControllers;
+use App\Controllers\GreetingController;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
 use App\Models\APIModels;
 
-require_once __DIR__ . '/../src/Controllers/APIControllers.php';
+require_once __DIR__ . '/../src/Controllers/Controller.php';
+require_once __DIR__ . '/../src/Controllers/GreetingController.php';
 require_once __DIR__ . '/../src/Middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../src/Middleware/CorsMiddleware.php';
 require_once __DIR__ . '/../src/Middleware/RateLimitMiddleware.php';
@@ -286,7 +287,7 @@ check('empty expected key never matches', $result === false && str_contains($out
 
 // ---------- API key rotation: appKeys parsing, stale-key auth, greeting usha ----------
 section('API key rotation');
-$greet = fn(string $method): array => captured(fn() => APIControllers::processGreeting(method: $method));
+$greet = fn(string $method): array => captured(fn() => GreetingController::processGreeting(method: $method));
 
 $_ENV['HTTP_X_API_KEY'] = 'site-key';
 $_ENV['API_APP_KEYS'] = ' app-current , , app-stale1 ,app-stale2 ';

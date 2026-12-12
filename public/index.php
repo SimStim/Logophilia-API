@@ -9,7 +9,13 @@ if (PHP_VERSION_ID < 80500) {
 }
 
 // Class loading without composer: every class is required explicitly.
-require_once __DIR__ . "/../src/Controllers/APIControllers.php";
+require_once __DIR__ . "/../src/Controllers/Controller.php";
+require_once __DIR__ . "/../src/Controllers/ContactController.php";
+require_once __DIR__ . "/../src/Controllers/DownloadController.php";
+require_once __DIR__ . "/../src/Controllers/FreeLootController.php";
+require_once __DIR__ . "/../src/Controllers/GreetingController.php";
+require_once __DIR__ . "/../src/Controllers/NewsletterController.php";
+require_once __DIR__ . "/../src/Controllers/SubmissionController.php";
 require_once __DIR__ . "/../src/Middleware/AuthMiddleware.php";
 require_once __DIR__ . "/../src/Middleware/CorsMiddleware.php";
 require_once __DIR__ . "/../src/Middleware/RateLimitMiddleware.php";
@@ -18,7 +24,12 @@ define(constant_name: "DOWNLOADS", value: realpath(path: __DIR__ . "/../download
 define(constant_name: "UPLOADS", value: realpath(path: __DIR__ . "/../uploads/") . "/");
 const RATELIMITS = __DIR__ . "/../ratelimits/";
 
-use App\Controllers\APIControllers;
+use App\Controllers\ContactController;
+use App\Controllers\DownloadController;
+use App\Controllers\FreeLootController;
+use App\Controllers\GreetingController;
+use App\Controllers\NewsletterController;
+use App\Controllers\SubmissionController;
 use App\Middleware\AuthMiddleware;
 use App\Middleware\CorsMiddleware;
 use App\Middleware\RateLimitMiddleware;
@@ -47,17 +58,17 @@ $route = explode(separator: '?', string: $requestUri)[0];
 
 switch ($route) {
     case "/":
-        return APIControllers::processGreeting($method);
+        return GreetingController::processGreeting($method);
     case "/freeloot":
-        return APIControllers::processFreeLoot($method);
+        return FreeLootController::processFreeLoot($method);
     case "/download":
-        return APIControllers::processDownload($method);
+        return DownloadController::processDownload($method);
     case "/contact":
-        return APIControllers::processContact($method);
+        return ContactController::processContact($method);
     case "/newsletter":
-        return APIControllers::processNewsletter($method);
+        return NewsletterController::processNewsletter($method);
     case "/submission":
-        return APIControllers::processSubmission($method);
+        return SubmissionController::processSubmission($method);
     default:
         http_response_code(response_code: 404);
         echo json_encode([
